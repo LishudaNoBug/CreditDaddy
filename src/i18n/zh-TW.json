@@ -1828,5 +1828,16 @@
   "调度轮读取配置失败,跳过本轮:{err}": "排程輪讀取設定失敗，跳過本輪:{err}",
   "无法切换账号：目标账号为 WorkBuddy 5.6+ 加密凭据，但未能获取客户端解密密钥": "無法切換帳號：目標帳號為 WorkBuddy 5.6+ 加密憑據，但未能取得客戶端解密金鑰",
   "狂野派": "狂野派",
-  "狂野派：奶油纸底 + 硬黑描边 + 硬投影（Neo-Brutalism）": "狂野派：奶油紙底 + 硬黑描邊 + 硬投影（Neo-Brutalism）"
+  "狂野派：奶油纸底 + 硬黑描边 + 硬投影（Neo-Brutalism）": "狂野派：奶油紙底 + 硬黑描邊 + 硬投影（Neo-Brutalism）",
+  "CodeBuddy CN": "CodeBuddy CN",
+  "还没有 CodeBuddy CN 账号。<br>点「添加账号 → 本机导入」可读取本机 CodeBuddy CN IDE 当前登录的账号（本地解密 state.vscdb，token 不出本机）。多个账号需先在 IDE 里分别登录并逐个导入，之后可一键切换 IDE 登录。": "還沒有 CodeBuddy CN 帳號。<br>點「新增帳號 → 本機匯入」可讀取本機 CodeBuddy CN IDE 目前登入的帳號（本機解密 state.vscdb，token 不會離開本機）。多個帳號需先在 IDE 裡分別登入並逐個匯入，之後可一鍵切換 IDE 登入。",
+  "读取本机 CodeBuddy CN IDE 当前登录的账号（本地解密 %APPDATA%\\CodeBuddy CN 内的 state.vscdb），token 不出本机。多个账号需先在 IDE 里分别登录并逐个导入。": "讀取本機 CodeBuddy CN IDE 目前登入的帳號（本機解密 %APPDATA%\\CodeBuddy CN 內的 state.vscdb），token 不會離開本機。多個帳號需先在 IDE 裡分別登入並逐個匯入。",
+  "本机未安装 CodeBuddy CN IDE，无法切换：切换是把登录写入 IDE 凭据，由 IDE 应用。请先安装 IDE 并登录，再「本机导入」。": "本機未安裝 CodeBuddy CN IDE，無法切換：切換是把登入寫入 IDE 憑證，由 IDE 套用。請先安裝 IDE 並登入，再「本機匯入」。",
+  "\n需先退出 CodeBuddy CN IDE；切换会先关闭 IDE 再写入登录凭据，重新打开 IDE 即为新账号。当前登录会先保存到 CreditDaddy，不会丢号。": "\n需先退出 CodeBuddy CN IDE；切換會先關閉 IDE 再寫入登入憑證，重新打開 IDE 即為新帳號。目前登入會先保存到 CreditDaddy，不會丟號。",
+  "<div class=\"z-row\"><span class=\"z-label\">客户端</span><span class=\"z-text\">本机未安装 CodeBuddy CN IDE：Token 导入与额度读取不受影响；但「切换账号」需要本机 IDE（登录态写在 IDE 的 state.vscdb 里）。请先安装并登录 IDE，再「本机导入」。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">用戶端</span><span class=\"z-text\">本機未安裝 CodeBuddy CN IDE：Token 匯入與額度讀取不受影響；但「切換帳號」需要本機 IDE（登入狀態寫在 IDE 的 state.vscdb 裡）。請先安裝並登入 IDE，再「本機匯入」。</span></div>",
+  "<div class=\"z-row\"><span class=\"z-label\">账号切换</span><span class=\"z-text\">CodeBuddy CN IDE 的登录态存在自己的 state.vscdb，与 WorkBuddy 桌面端互不相通：切换只影响 IDE，且会先关闭 IDE、写入后重新打开即生效。多个账号需先在 IDE 里分别登录并逐个「本机导入」。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">帳號切換</span><span class=\"z-text\">CodeBuddy CN IDE 的登入狀態存在自己的 state.vscdb，與 WorkBuddy 桌面端互不相通：切換只影響 IDE，且會先關閉 IDE、寫入後重新打開即生效。多個帳號需先在 IDE 裡分別登入並逐個「本機匯入」。</span></div>",
+  "<div class=\"z-row\"><span class=\"z-label\">IDE 状态</span><span class=\"z-text\">IDE 正在运行，切换时会自动关闭它再写入。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">IDE 狀態</span><span class=\"z-text\">IDE 正在執行，切換時會自動關閉它再寫入。</span></div>",
+  "正在读取本机客户端凭据（Qoder / WorkBuddy / CodeBuddy CN / ZCode / mirasim / 妙手 / Trae / MiniMax）…": "正在讀取本機用戶端憑證（Qoder / WorkBuddy / CodeBuddy CN / ZCode / mirasim / 妙手 / Trae / MiniMax）…",
+  "CodeBuddy CN（IDE 登录）": "CodeBuddy CN（IDE 登入）",
+  " CodeBuddy CN 用浏览器登录的手机号可直接作为 IDE 的切换目标（无需先在 IDE 里登录）。": " CodeBuddy CN 用瀏覽器登入的手機號可直接作為 IDE 的切換目標（無需先在 IDE 裡登入）。"
 }

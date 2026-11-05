@@ -126,6 +126,8 @@ const FLOWS = {
   'qoder-cn': { start: startQoderLogin, poll: pollQoderLogin },
   workbuddy: { start: startWorkbuddyLogin, poll: pollWorkbuddyLogin },
   'workbuddy-intl': { start: startWorkbuddyLogin, poll: pollWorkbuddyLogin },
+  // CodeBuddy CN IDE 的浏览器登录：与 WorkBuddy 国内版同站点同协议，结果按 codebuddy 产品线入库
+  codebuddy: { start: startWorkbuddyLogin, poll: pollWorkbuddyLogin },
   'zcode-bigmodel': { start: startZcodeLogin, poll: pollZcodeLogin },
   'zcode-zai': { start: startZcodeLogin, poll: pollZcodeLogin },
   minimax: { start: startMiniMaxLogin, poll: pollMiniMaxLogin },

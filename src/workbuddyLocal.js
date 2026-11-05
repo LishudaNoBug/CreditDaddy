@@ -276,6 +276,9 @@ export async function currentWorkbuddyUid() {
 // 客户端可执行文件候选（VS Code 系安装惯例：%LOCALAPPDATA%\Programs\<名>\<名>.exe）。
 // 「已安装」只认 exe：凭据目录不能当依据——CreditDaddy 自己切换时 mkdir 也会把目录建出来
 // （无客户端时静默切换留下的空壳目录），拿目录判断会把没装客户端的机器误报成已安装。
+// 安装包允许自定义目录：国内用户常把 WorkBuddy / CodeBuddy CN 装在 D 盘（如 D:\WorkBuddy），
+// 只查 %LOCALAPPDATA% 会把「已安装」误判成未安装，切换被 400 拦下
+const WIN_FIXED_DIRS = ['CodeBuddy CN', 'CodeBuddy', 'WorkBuddy', 'WorkBuddyAI'];
 const CLIENT_CANDIDATES = process.platform === 'win32'
   ? [
       ['Programs', 'WorkBuddy', 'WorkBuddy.exe'],
@@ -286,6 +289,8 @@ const CLIENT_CANDIDATES = process.platform === 'win32'
       ['WorkBuddyAI', 'WorkBuddyAI.exe'],
       ['CodeBuddy CN', 'CodeBuddy CN.exe'],
       ['CodeBuddy', 'CodeBuddy.exe'],
+      // 绝对路径候选（盘符 + 自定义安装目录）
+      ...['C:', 'D:', 'E:', 'F:'].flatMap((d) => WIN_FIXED_DIRS.map((n) => `${d}\\${n}\\${n}.exe`)),
     ]
   : process.platform === 'darwin'
     ? [
@@ -307,9 +312,14 @@ export function detectWorkbuddy() {
   try { dirExists = fs.statSync(dir).isDirectory(); } catch { /* 未安装 / 从未登录 */ }
   let clientPath = null;
   for (const cand of CLIENT_CANDIDATES) {
-    const p = process.platform === 'win32' && Array.isArray(cand)
-      ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), ...cand)
-      : cand;
+    let p;
+    if (process.platform === 'win32' && Array.isArray(cand)) {
+      p = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), ...cand);
+    } else if (process.platform === 'win32' && /^[a-zA-Z]:[\\/]/.test(cand)) {
+      p = cand;
+    } else {
+      p = cand;
+    }
     try { if (fs.existsSync(p)) { clientPath = p; break; } } catch { /* 下一个候选 */ }
   }
   // signedIn 只做轻量文件判定（当前会话文件存在且无 logged-out 标记）：

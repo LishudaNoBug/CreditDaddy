@@ -137,6 +137,20 @@ const PRODUCTS = {
       return { uid: info.uid, name: info.name };
     },
   },
+  codebuddy: {
+    label: 'CodeBuddy CN',
+    // 无 checkin：CodeBuddy CN IDE 只做「多账号保存 + 切换」。
+    // 登录态存在 IDE 自己的 state.vscdb（%APPDATA%\CodeBuddy CN），与 WorkBuddy 桌面端的
+    // CodeBuddyExtension\Data\Public\auth\*.info 是两套独立存储，切换必须走 codebuddyIde.writeCodebuddyIdeSession。
+    // 额度口径与 WorkBuddy 国内版一致（同一套 billing 接口与 codebuddy.cn 登录）。
+    quota: (account, ctx) => fetchWorkbuddyQuota(account, ctx),
+    verify: async (account) => {
+      const info = inspectToken(account.token);
+      if (!info.provider) throw new Error('不是 CodeBuddy 系登录 token');
+      if (info.provider !== 'workbuddy') throw new Error('CodeBuddy CN 只接受国内版（www.codebuddy.cn）账号 token');
+      return { uid: info.uid, name: info.name };
+    },
+  },
   zcode: {
     label: 'ZCode',
     // 无 checkin：ZCode 积分来自活动领取（需阿里云验证码），不做后台自动签到

@@ -170,6 +170,19 @@ export function refreshContext(account, log) {
         cur.updatedAt = new Date().toISOString();
       });
       log?.('token 已刷新');
+      // CodeBuddy CN IDE 与 WorkBuddy 客户端是两套登录存储：IDE 那份要单独回写，
+      // 否则 IDE 手里的 refreshToken 会被轮换作废。IDE 运行中不写（SQLite 被占用 + 退出回写会覆盖）。
+      if (account.provider === 'codebuddy') {
+        const { currentCodebuddyIdeUid, writeCodebuddyIdeSession, codebuddyIdeRunning } = await import('./codebuddyIde.js');
+        try {
+          if (codebuddyIdeRunning()) {
+            log?.('CodeBuddy CN IDE 正在运行，跳过 token 回写（重启 IDE 后会自动刷新）');
+          } else if (account.uid && await currentCodebuddyIdeUid() === account.uid) {
+            await writeCodebuddyIdeSession(account);
+            log?.('已同步新 token 到 CodeBuddy CN IDE');
+          }
+        } catch (e) { log?.('同步到 CodeBuddy CN IDE 失败：' + e.message); }
+      }
       if (account.provider.startsWith('workbuddy')) {
         const { currentWorkbuddyUid, writeWorkbuddySession } = await import('./workbuddyLocal.js');
         try {

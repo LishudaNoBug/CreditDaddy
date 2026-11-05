@@ -16,7 +16,10 @@
 import { FETCH_TIMEOUT_MS } from './constants.js';
 import { sessionToAccount } from './workbuddyLocal.js';
 
-const HOSTS = { workbuddy: 'www.codebuddy.cn', 'workbuddy-intl': 'www.workbuddy.ai' };
+// codebuddy 与 workbuddy（国内版）走同一个登录站点与协议：前者是给 CodeBuddy CN IDE 页面用的账号，
+// 后者给 WorkBuddy 客户端用。token 的签发方只能区分国内 / 国际，区分不了归属客户端，
+// 所以产品线以发起登录时的 kind 为准（见 pollWorkbuddyLogin 的 provider 覆盖）。
+const HOSTS = { workbuddy: 'www.codebuddy.cn', codebuddy: 'www.codebuddy.cn', 'workbuddy-intl': 'www.workbuddy.ai' };
 const PLATFORM = 'WorkBuddy';
 const USER_AGENT = 'CLI/2.108.1 CodeBuddy/2.108.1';
 const RETRY_FETCH_TOKEN = 11217;
@@ -122,6 +125,9 @@ export async function pollWorkbuddyLogin(data) {
   const input = await sessionToAccount(session, '浏览器登录');
   if (!input) throw new Error('WorkBuddy 返回的 token 无法识别（签发方不是 CodeBuddy / WorkBuddy）');
   if (!account) delete input.meta.session;
+  // 归属以发起登录的产品线为准：同一份 codebuddy.cn token 既能给 WorkBuddy 客户端用，
+  // 也能给 CodeBuddy CN IDE 用，inspectToken 只能判国内 / 国际
+  if (data.provider === 'codebuddy') input.provider = 'codebuddy';
   input.source = 'browser';
   return { status: 'ok', input };
 }

@@ -35,12 +35,13 @@ export const WEB_USAGE_PATH = '/api/v2/me/usages/big_model_credits';
 export const JOB_TOKEN_EXCHANGE_PATH = '/api/v1/jobToken/exchange';
 
 // 账号的 provider = 产品 + 区域。新增产品时在此登记，并在 providers.js 挂上对应实现。
-export const PROVIDERS = ['qoder', 'qoder-cn', 'workbuddy', 'workbuddy-intl', 'zcode', 'mirasim', 'catpaw', 'trae', 'minimax', 'tokenharbor', 'xiaomi-mimo', 'river', 'modelscope', 'longcat', 'doubao', 'loomy'];
+export const PROVIDERS = ['qoder', 'qoder-cn', 'workbuddy', 'workbuddy-intl', 'codebuddy', 'zcode', 'mirasim', 'catpaw', 'trae', 'minimax', 'tokenharbor', 'xiaomi-mimo', 'river', 'modelscope', 'longcat', 'doubao', 'loomy'];
 export const PROVIDER_LABEL = {
   qoder: 'Qoder 国际版',
   'qoder-cn': 'Qoder 国内版',
   workbuddy: 'WorkBuddy 国内版',
   'workbuddy-intl': 'WorkBuddy 国际版',
+  codebuddy: 'CodeBuddy CN',
   zcode: 'ZCode',
   mirasim: 'mirasim',
   catpaw: '妙手',
@@ -58,6 +59,7 @@ export const PROVIDER_LABEL = {
 export const productOf = (provider) => {
   const p = String(provider);
   if (p.startsWith('workbuddy')) return 'workbuddy';
+  if (p === 'codebuddy') return 'codebuddy';
   if (p.startsWith('zcode')) return 'zcode';
   if (p === 'mirasim') return 'mirasim';
   if (p === 'catpaw') return 'catpaw';
@@ -73,7 +75,7 @@ export const productOf = (provider) => {
   return 'qoder';
 };
 /** provider 是否国内版 */
-export const isCnProvider = (provider) => provider === 'qoder-cn' || provider === 'workbuddy';
+export const isCnProvider = (provider) => provider === 'qoder-cn' || provider === 'workbuddy' || provider === 'codebuddy';
 
 /** Qoder 网页端同源 API 的 host（用量明细逐资源包接口在这里，只认浏览器会话 Cookie） */
 export function webBase(provider) {

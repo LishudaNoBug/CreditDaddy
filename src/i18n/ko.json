@@ -1828,5 +1828,16 @@
   "调度轮读取配置失败,跳过本轮:{err}": "스케줄 라운드 설정 읽기 실패, 이번 라운드 건너뜀:{err}",
   "无法切换账号：目标账号为 WorkBuddy 5.6+ 加密凭据，但未能获取客户端解密密钥": "계정을 전환할 수 없습니다: 대상 계정은 WorkBuddy 5.6+ 암호화 자격 증명이지만 클라이언트 복호화 키를 가져오지 못했습니다",
   "狂野派": "와일드파",
-  "狂野派：奶油纸底 + 硬黑描边 + 硬投影（Neo-Brutalism）": "와일드파: 크림 종이 베이스 + 하드 블랙 아웃라인 + 하드 섀도우(네오 브루탈리즘)"
+  "狂野派：奶油纸底 + 硬黑描边 + 硬投影（Neo-Brutalism）": "와일드파: 크림 종이 베이스 + 하드 블랙 아웃라인 + 하드 섀도우(네오 브루탈리즘)",
+  "CodeBuddy CN": "CodeBuddy CN",
+  "还没有 CodeBuddy CN 账号。<br>点「添加账号 → 本机导入」可读取本机 CodeBuddy CN IDE 当前登录的账号（本地解密 state.vscdb，token 不出本机）。多个账号需先在 IDE 里分别登录并逐个导入，之后可一键切换 IDE 登录。": "아직 CodeBuddy CN 계정이 없습니다.<br>「계정 추가 → 로컬 가져오기」를 누르면 로컬 CodeBuddy CN IDE에 로그인된 계정을 읽을 수 있습니다(state.vscdb는 로컬에서 복호화되며 token은 외부로 전송되지 않습니다). 여러 계정을 쓰려면 IDE에서 각 계정으로 로그인해 하나씩 가져오세요. 가져온 뒤에는 클릭 한 번으로 IDE 로그인을 전환할 수 있습니다.",
+  "读取本机 CodeBuddy CN IDE 当前登录的账号（本地解密 %APPDATA%\\CodeBuddy CN 内的 state.vscdb），token 不出本机。多个账号需先在 IDE 里分别登录并逐个导入。": "로컬 CodeBuddy CN IDE에 로그인된 계정을 읽습니다(%APPDATA%\\CodeBuddy CN 아래의 state.vscdb를 로컬에서 복호화하며 token은 외부로 전송되지 않습니다). 여러 계정을 쓰려면 IDE에서 각 계정으로 로그인해 하나씩 가져오세요.",
+  "本机未安装 CodeBuddy CN IDE，无法切换：切换是把登录写入 IDE 凭据，由 IDE 应用。请先安装 IDE 并登录，再「本机导入」。": "이 PC에 CodeBuddy CN IDE가 설치되어 있지 않아 전환할 수 없습니다. 전환은 로그인 정보를 IDE 자격 증명에 기록하고 IDE가 적용합니다. IDE를 설치하고 로그인한 뒤 「로컬 가져오기」를 하세요.",
+  "\n需先退出 CodeBuddy CN IDE；切换会先关闭 IDE 再写入登录凭据，重新打开 IDE 即为新账号。当前登录会先保存到 CreditDaddy，不会丢号。": "\n먼저 CodeBuddy CN IDE를 종료하세요. 전환 시 IDE를 닫고 로그인 정보를 기록하며, 다시 열면 새 계정이 됩니다. 현재 로그인은 먼저 CreditDaddy에 저장되므로 계정을 잃지 않습니다.",
+  "<div class=\"z-row\"><span class=\"z-label\">客户端</span><span class=\"z-text\">本机未安装 CodeBuddy CN IDE：Token 导入与额度读取不受影响；但「切换账号」需要本机 IDE（登录态写在 IDE 的 state.vscdb 里）。请先安装并登录 IDE，再「本机导入」。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">클라이언트</span><span class=\"z-text\">이 PC에 CodeBuddy CN IDE가 설치되어 있지 않습니다: Token 가져오기와 쿼터 조회는 가능하지만 「계정 전환」에는 로컬 IDE가 필요합니다(로그인 정보는 IDE의 state.vscdb에 있습니다). IDE를 설치하고 로그인한 뒤 「로컬 가져오기」를 하세요.</span></div>",
+  "<div class=\"z-row\"><span class=\"z-label\">账号切换</span><span class=\"z-text\">CodeBuddy CN IDE 的登录态存在自己的 state.vscdb，与 WorkBuddy 桌面端互不相通：切换只影响 IDE，且会先关闭 IDE、写入后重新打开即生效。多个账号需先在 IDE 里分别登录并逐个「本机导入」。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">계정 전환</span><span class=\"z-text\">CodeBuddy CN IDE의 로그인 정보는 자체 state.vscdb에 저장되며 WorkBuddy 데스크톱 앱과 공유되지 않습니다. 전환은 IDE에만 적용되고, IDE를 닫고 기록한 뒤 다시 열면 반영됩니다. 여러 계정은 IDE에서 각각 로그인해 하나씩 가져오세요.</span></div>",
+  "<div class=\"z-row\"><span class=\"z-label\">IDE 状态</span><span class=\"z-text\">IDE 正在运行，切换时会自动关闭它再写入。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">IDE 상태</span><span class=\"z-text\">IDE가 실행 중입니다. 전환 시 자동으로 종료한 뒤 기록합니다.</span></div>",
+  "正在读取本机客户端凭据（Qoder / WorkBuddy / CodeBuddy CN / ZCode / mirasim / 妙手 / Trae / MiniMax）…": "로컬 클라이언트 자격 증명을 읽는 중(Qoder / WorkBuddy / CodeBuddy CN / ZCode / mirasim / 妙手 / Trae / MiniMax)…",
+  "CodeBuddy CN（IDE 登录）": "CodeBuddy CN(IDE 로그인)",
+  " CodeBuddy CN 用浏览器登录的手机号可直接作为 IDE 的切换目标（无需先在 IDE 里登录）。": " CodeBuddy CN에서 브라우저로 로그인한 휴대폰 번호는 IDE 전환 대상으로 바로 사용할 수 있습니다(먼저 IDE에서 로그인할 필요 없음)."
 }
