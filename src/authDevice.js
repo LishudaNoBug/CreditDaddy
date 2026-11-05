@@ -126,7 +126,8 @@ const FLOWS = {
   'qoder-cn': { start: startQoderLogin, poll: pollQoderLogin },
   workbuddy: { start: startWorkbuddyLogin, poll: pollWorkbuddyLogin },
   'workbuddy-intl': { start: startWorkbuddyLogin, poll: pollWorkbuddyLogin },
-  // CodeBuddy CN IDE 的浏览器登录：与 WorkBuddy 国内版同站点同协议，结果按 codebuddy 产品线入库
+  // CodeBuddy 的浏览器登录：与 WorkBuddy 国内版同站点同协议，结果统一按 codebuddy 产品线入库
+  // （IDE 与 VS Code 插件共用账号体系，切换时一次写两边）
   codebuddy: { start: startWorkbuddyLogin, poll: pollWorkbuddyLogin },
   'zcode-bigmodel': { start: startZcodeLogin, poll: pollZcodeLogin },
   'zcode-zai': { start: startZcodeLogin, poll: pollZcodeLogin },

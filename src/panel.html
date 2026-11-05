@@ -376,6 +376,8 @@
   .prod-name { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
   .dot.qoder { background: #7c3aed; } .dot.workbuddy { background: #14b8a6; } .dot.zcode { background: #2563eb; } .dot.mirasim { background: #64748b; } .dot.catpaw { background: #f97316; } .dot.trae { background: #10b981; } .dot.minimax { background: #f43f5e; } .dot.loomy { background: #0284c7; }
+  /* CodeBuddy 一条产品线覆盖 IDE 与 VS Code 插件（缺这个圆点会是透明） */
+  .dot.codebuddy { background: #4f46e5; }
   .prod-go { color: var(--text-3); font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
   .prod-go svg { width: 12px; height: 12px; transition: transform .15s; }
   .prodcard:hover .prod-go { color: var(--text); }
@@ -585,7 +587,7 @@
     <button data-view="dash" class="active" data-i18n="仪表盘">仪表盘</button>
     <button data-view="qoder">Qoder<span class="cnt" id="cnt-qoder">0</span></button>
     <button data-view="workbuddy">WorkBuddy<span class="cnt" id="cnt-workbuddy">0</span></button>
-    <button data-view="codebuddy">CodeBuddy CN<span class="cnt" id="cnt-codebuddy">0</span></button>
+    <button data-view="codebuddy" title="CodeBuddy：IDE 与 VS Code 插件一起切换">CodeBuddy<span class="cnt" id="cnt-codebuddy">0</span></button>
     <button data-view="zcode">ZCode<span class="cnt" id="cnt-zcode">0</span></button>
     <button data-view="mirasim">mirasim<span class="cnt" id="cnt-mirasim">0</span></button>
     <button data-view="catpaw"><span data-i18n="妙手">妙手</span><span class="cnt" id="cnt-catpaw">0</span></button>
@@ -756,7 +758,7 @@
         <select class="input" id="dev-provider">
           <option value="qoder">Qoder 国际版</option><option value="qoder-cn">Qoder 国内版</option>
           <option value="workbuddy" data-i18n="WorkBuddy / CodeBuddy 国内版">WorkBuddy / CodeBuddy 国内版</option><option value="workbuddy-intl" data-i18n="WorkBuddy / CodeBuddy 国际版">WorkBuddy / CodeBuddy 国际版</option>
-          <option value="codebuddy" data-i18n="CodeBuddy CN（IDE 登录）">CodeBuddy CN（IDE 登录）</option>
+          <option value="codebuddy" data-product="codebuddy" data-i18n="CodeBuddy（IDE / VS Code 插件）">CodeBuddy（IDE / VS Code 插件）</option>
           <option value="zcode-bigmodel" data-i18n="ZCode · BigModel（智谱）">ZCode · BigModel（智谱）</option><option value="zcode-zai" data-i18n="ZCode · Z.ai（国际）">ZCode · Z.ai（国际）</option>
           <option value="minimax">MiniMax Code</option>
         </select>
@@ -771,7 +773,7 @@
     <div class="pane" data-pane="token">
       <div class="field">
         <label data-i18n="版本">版本</label>
-        <select class="input" id="f-provider"><option value="qoder">Qoder 国际版</option><option value="qoder-cn">Qoder 国内版</option><option value="workbuddy" data-i18n="WorkBuddy 国内版">WorkBuddy 国内版</option><option value="workbuddy-intl" data-i18n="WorkBuddy 国际版">WorkBuddy 国际版</option><option value="codebuddy" data-i18n="CodeBuddy CN">CodeBuddy CN</option><option value="minimax">MiniMax</option><option value="loomy">讯飞 Loomy</option></select>
+        <select class="input" id="f-provider"><option value="qoder">Qoder 国际版</option><option value="qoder-cn">Qoder 国内版</option><option value="workbuddy" data-i18n="WorkBuddy 国内版">WorkBuddy 国内版</option><option value="workbuddy-intl" data-i18n="WorkBuddy 国际版">WorkBuddy 国际版</option><option value="codebuddy" data-i18n="CodeBuddy">CodeBuddy</option><option value="minimax">MiniMax</option><option value="loomy">讯飞 Loomy</option></select>
       </div>
       <div class="field"><label data-i18n="备注名（可选）">备注名（可选）</label><input class="input" id="f-name" placeholder="留空则自动读取昵称"></div>
       <div class="field"><label>Token</label><input class="input mono" id="f-token" placeholder="dt-… / jt-… 或 PAT（pt-…，自动兑换）"></div>
@@ -786,7 +788,7 @@
     <div class="modal-title"><span data-i18n="导出账号">导出账号</span><button class="close" data-close>✕</button></div>
     <div class="field">
       <label data-i18n="范围">范围</label>
-      <select class="input" id="ex-provider"><option value="" data-i18n="全部账号">全部账号</option><option value="p:qoder" data-i18n="Qoder（全部）">Qoder（全部）</option><option value="qoder" data-i18n="仅 Qoder 国际版">仅 Qoder 国际版</option><option value="qoder-cn" data-i18n="仅 Qoder 国内版">仅 Qoder 国内版</option><option value="p:workbuddy" data-i18n="WorkBuddy（全部）">WorkBuddy（全部）</option><option value="workbuddy" data-i18n="仅 WorkBuddy 国内版">仅 WorkBuddy 国内版</option><option value="workbuddy-intl" data-i18n="仅 WorkBuddy 国际版">仅 WorkBuddy 国际版</option><option value="p:codebuddy">CodeBuddy CN</option><option value="zcode">ZCode</option><option value="p:mirasim">mirasim</option><option value="p:catpaw" data-i18n="妙手">妙手</option><option value="p:trae">Trae</option><option value="p:minimax">MiniMax</option><option value="p:loomy">Loomy</option></select>
+      <select class="input" id="ex-provider"><option value="" data-i18n="全部账号">全部账号</option><option value="p:qoder" data-i18n="Qoder（全部）">Qoder（全部）</option><option value="qoder" data-i18n="仅 Qoder 国际版">仅 Qoder 国际版</option><option value="qoder-cn" data-i18n="仅 Qoder 国内版">仅 Qoder 国内版</option><option value="p:workbuddy" data-i18n="WorkBuddy（全部）">WorkBuddy（全部）</option><option value="workbuddy" data-i18n="仅 WorkBuddy 国内版">仅 WorkBuddy 国内版</option><option value="workbuddy-intl" data-i18n="仅 WorkBuddy 国际版">仅 WorkBuddy 国际版</option><option value="p:codebuddy">CodeBuddy</option><option value="zcode">ZCode</option><option value="p:mirasim">mirasim</option><option value="p:catpaw" data-i18n="妙手">妙手</option><option value="p:trae">Trae</option><option value="p:minimax">MiniMax</option><option value="p:loomy">Loomy</option></select>
     </div>
     <div class="field">
       <label data-i18n="加密口令（必填）">加密口令（必填）</label>
@@ -1101,7 +1103,7 @@ const tr = { config: null, quotas: null, error: null, loading: false, syncing: f
 const PRODUCTS = [
   { id: 'qoder', label: 'Qoder' },
   { id: 'workbuddy', label: 'WorkBuddy' },
-  { id: 'codebuddy', label: 'CodeBuddy CN' },
+  { id: 'codebuddy', label: 'CodeBuddy' },
   { id: 'zcode', label: 'ZCode' },
   { id: 'mirasim', label: 'mirasim' },
   { id: 'catpaw', label: '妙手' },
@@ -1115,7 +1117,7 @@ const prodLabel = (id) => T((PRODUCTS.find((x) => x.id === id) || { label: id })
 const COMPONENTS = [
   { id: 'qoder', label: 'Qoder' },
   { id: 'workbuddy', label: 'WorkBuddy' },
-  { id: 'codebuddy', label: 'CodeBuddy CN' },
+  { id: 'codebuddy', label: 'CodeBuddy' },
   { id: 'zcode', label: 'ZCode' },
   { id: 'mirasim', label: 'mirasim' },
   { id: 'catpaw', label: '妙手' },
@@ -1243,7 +1245,7 @@ const PROV = {
   'qoder-cn': { prod: 'qoder', prodLabel: 'Qoder', region: '国内版', cls: 'cn' },
   workbuddy: { prod: 'workbuddy', prodLabel: 'WorkBuddy', region: '国内版', cls: 'cn' },
   'workbuddy-intl': { prod: 'workbuddy', prodLabel: 'WorkBuddy', region: '国际版', cls: 'intl' },
-  codebuddy: { prod: 'codebuddy', prodLabel: 'CodeBuddy CN', region: '', cls: '' },
+  codebuddy: { prod: 'codebuddy', prodLabel: 'CodeBuddy', region: '', cls: '' },
   zcode: { prod: 'zcode', prodLabel: 'ZCode', region: '', cls: '' },
   mirasim: { prod: 'mirasim', prodLabel: 'mirasim', region: '', cls: '' },
   catpaw: { prod: 'catpaw', prodLabel: '妙手', region: '', cls: '' },
@@ -1253,7 +1255,7 @@ const PROV = {
 };
 // 支持每日签到的产品（ZCode / mirasim / 妙手 额度靠套餐或滚动窗口发放，不做签到）
 const CHECKIN_PRODUCTS = new Set(['qoder', 'workbuddy', 'trae', 'minimax']);
-const CLIENT_LABEL = { qoder: 'Qoder', workbuddy: 'WorkBuddy', codebuddy: 'CodeBuddy CN', zcode: 'ZCode', mirasim: 'mirasim', catpaw: '妙手', trae: 'Trae', minimax: 'MiniMax', loomy: 'Loomy' };
+const CLIENT_LABEL = { qoder: 'Qoder', workbuddy: 'WorkBuddy', codebuddy: 'CodeBuddy', zcode: 'ZCode', mirasim: 'mirasim', catpaw: '妙手', trae: 'Trae', minimax: 'MiniMax', loomy: 'Loomy' };
 // 额度单位为 Credits/时长而非「积分」口径的产品（不计入剩余积分合计）
 const CREDIT_VIEWS = new Set(['zcode', 'mirasim', 'catpaw', 'loomy']);
 // 网关调用日志：tag → 所属产品页（无网关的产品不展示日志卡）
@@ -1787,6 +1789,21 @@ function creditHtml(a) {
     + '</div><div class="bar">' + bar + '</div>';
 }
 
+/** CodeBuddy 的两份登录态（IDE / VS Code 插件）各给一个角标，便于看出是否两边都已切齐 */
+function codebuddyCurrentPills(a) {
+  const s = state.status || {};
+  if (!a.uid) return '';
+  const uid = String(a.uid);
+  let out = '';
+  if (s.codebuddyCurrentUid && String(s.codebuddyCurrentUid) === uid) {
+    out += T('<span class="pill cur" title="CodeBuddy CN IDE 当前登录的账号">IDE 当前</span>');
+  }
+  if (s.codebuddyVscCurrentUid && String(s.codebuddyVscCurrentUid) === uid) {
+    out += T('<span class="pill cur" title="VS Code 里 CodeBuddy 插件当前登录的账号">VS Code 当前</span>');
+  }
+  return out;
+}
+
 function cardHtml(a) {
   const st = statusOf(a);
   const ex = expiryCell(a);
@@ -1797,7 +1814,9 @@ function cardHtml(a) {
     + '<div class="row1"><div class="name-group">'
     + T('<span class="name" data-act="rename" title="点击修改备注名">') + esc(a.name || T('(未命名)')) + '</span>'
     + provBadges(a.provider, true, a.flavor)
-    + (isCurrent ? '<span class="pill cur" title="' + esc(CLIENT_LABEL[a.product] ? T(CLIENT_LABEL[a.product]) : '') + T(' 客户端当前登录的账号">客户端当前</span>') : '')
+    + (a.product === 'codebuddy'
+      ? codebuddyCurrentPills(a)
+      : (isCurrent ? '<span class="pill cur" title="' + esc(CLIENT_LABEL[a.product] ? T(CLIENT_LABEL[a.product]) : '') + T(' 客户端当前登录的账号">客户端当前</span>') : ''))
     + (a.product === 'zcode' && isGatewayCurrent(a) ? (zgwAccountCount() > 1
       ? T('<span class="pill gw" title="体验包接口最近一次补全用的账号（{n} 个 ZCode 账号按轮转分摊请求，每个请求换一个，与客户端登录无关）">接口使用中</span>', { n: zgwAccountCount() })
       : T('<span class="pill gw" title="体验包接口最近一次补全用的账号（多账号时按轮转自动选择，与客户端登录无关）">接口使用中</span>')) : '')
@@ -1862,8 +1881,18 @@ function isClientCurrent(a) {
   const s = state.status;
   if (!s) return false;
   if (a.product === 'workbuddy') return Boolean(a.uid && s.workbuddyCurrentUid && s.workbuddyCurrentUid === a.uid);
-  // CodeBuddy CN IDE 的登录态在 state.vscdb，与 WorkBuddy 客户端互不相通，单独比对 uid
-  if (a.product === 'codebuddy') return Boolean(a.uid && s.codebuddyCurrentUid && String(s.codebuddyCurrentUid) === String(a.uid));
+  // CodeBuddy：IDE 与 VS Code 插件各有一份独立登录态（都不同于 WorkBuddy），
+  // 两边都是该账号才算「已切齐」；VS Code 未装/未登录时不参与比对，避免切换按钮常驻
+  if (a.product === 'codebuddy') {
+    if (!a.uid) return false;
+    const uid = String(a.uid);
+    const ideSame = Boolean(s.codebuddyCurrentUid) && String(s.codebuddyCurrentUid) === uid;
+    const vscClient = s.codebuddyVscClient || {};
+    const vscSame = vscClient.installed === false
+      ? true
+      : (!s.codebuddyVscCurrentUid || String(s.codebuddyVscCurrentUid) === uid);
+    return ideSame && vscSame;
+  }
   if (a.product === 'qoder') {
     // 服务端按「本机 auth.v1.dat 解出的 token」对齐出账号 id（token 优先、uid 兜底）——
     // 只看 uid 的话客户端静默刷新 token 后会把别的同 uid 记录误当成当前账号
@@ -1916,7 +1945,7 @@ function render() {
 const EMPTY_TIP = {
   qoder: '还没有 Qoder 账号。<br>点「添加账号」可一键读取本机 Qoder / Qoder CN 客户端已登录的账号，或用浏览器登录。',
   workbuddy: '还没有 WorkBuddy 账号。<br>点「添加账号」可读取本机 WorkBuddy 客户端（当前 + 历史会话），或用浏览器登录 WorkBuddy / CodeBuddy 账号。',
-  codebuddy: '还没有 CodeBuddy CN 账号。<br>点「添加账号 → 本机导入」可读取本机 CodeBuddy CN IDE 当前登录的账号（本地解密 state.vscdb，token 不出本机）。多个账号需先在 IDE 里分别登录并逐个导入，之后可一键切换 IDE 登录。',
+  codebuddy: '还没有 CodeBuddy 账号。<br>点「添加账号 → 本机导入」可读取本机 CodeBuddy CN IDE / VS Code 插件当前登录的账号（本地解密 state.vscdb，token 不出本机），也可用「浏览器登录」直接添加其他手机号。切换时 IDE 与 VS Code 插件会一起切过去（VS Code 需完全退出重开才生效）。',
   zcode: '还没有 ZCode 账号。<br>点「添加账号」可读取本机 ZCode 客户端已登录的账号，或用浏览器登录（BigModel / Z.ai），多个账号可一键切换。',
   mirasim: '还没有 mirasim 账号。<br>点「添加账号」可读取本机 mirasim 客户端当前登录的账号（本地解密，token 不出本机）。',
   catpaw: '还没有妙手账号。<br>点「添加账号」可读取本机妙手（美团 CatPaw）客户端当前登录的账号（本地解密凭据，token 不出本机）。',
@@ -1949,7 +1978,8 @@ function renderProd() {
   $('s-credits').textContent = CREDIT_VIEWS.has(prod)
     ? acc.filter((a) => { const q = state.quotas[a.id]; return q && !q.error && !q.empty; }).length + ' / ' + acc.length
     : c.loading ? '…' : (c.known ? fmtNum(c.sum) : '-');
-  const hasRegions = !CREDIT_VIEWS.has(prod) && prod !== 'trae' && prod !== 'minimax' && prod !== 'codebuddy';   // Trae / MiniMax / CodeBuddy CN 不分国际 / 国内版
+  // Trae / MiniMax / CodeBuddy 只有国内版，不显示区域切换
+  const hasRegions = !CREDIT_VIEWS.has(prod) && prod !== 'trae' && prod !== 'minimax' && prod !== 'codebuddy';
   $('region').style.display = hasRegions ? '' : 'none';
   $('region-div').style.display = hasRegions ? '' : 'none';
   document.querySelectorAll('#region button').forEach((x) => x.classList.toggle('active', x.dataset.r === state.region));
@@ -2197,7 +2227,7 @@ function renderStatus() {
   // 产品相关提示只在对应标签页出现
   const hasIntl = state.view === 'qoder' && state.region !== 'cn' && state.accounts.some((a) => a.provider === 'qoder');
   const n = $('notice');
-  n.classList.toggle('info', state.view === 'zcode' || state.view === 'mirasim' || state.view === 'catpaw' || state.view === 'trae' || state.view === 'minimax' || state.view === 'loomy' || state.view === 'codebuddy' || (state.view === 'workbuddy' && s.workbuddyClient && s.workbuddyClient.installed === false) || (hasIntl && Boolean(s.riskIdentity)));
+  n.classList.toggle('info', state.view === 'zcode' || state.view === 'mirasim' || state.view === 'catpaw' || state.view === 'trae' || state.view === 'minimax' || state.view === 'loomy' || state.view === 'codebuddy' || state.view === 'codebuddy-vsc' || (state.view === 'workbuddy' && s.workbuddyClient && s.workbuddyClient.installed === false) || (hasIntl && Boolean(s.riskIdentity)));
   if (state.view === 'loomy') {
     n.style.display = '';
     n.innerHTML = T('<div class="z-row"><span class="z-label">本机凭据</span><span class="z-text">由本机 Loomy 客户端读取导入，约 14 天有效；支持多账号切换，可一键同步 10Router。</span></div>')
@@ -2238,8 +2268,11 @@ function renderStatus() {
     if (cb.installed === false) {
       n.innerHTML = T('<div class="z-row"><span class="z-label">客户端</span><span class="z-text">本机未安装 CodeBuddy CN IDE：Token 导入与额度读取不受影响；但「切换账号」需要本机 IDE（登录态写在 IDE 的 state.vscdb 里）。请先安装并登录 IDE，再「本机导入」。</span></div>');
     } else {
-      n.innerHTML = T('<div class="z-row"><span class="z-label">账号切换</span><span class="z-text">CodeBuddy CN IDE 的登录态存在自己的 state.vscdb，与 WorkBuddy 桌面端互不相通：切换只影响 IDE，且会先关闭 IDE、写入后重新打开即生效。多个账号需先在 IDE 里分别登录并逐个「本机导入」。</span></div>')
-        + (cb.running ? T('<div class="z-row"><span class="z-label">IDE 状态</span><span class="z-text">IDE 正在运行，切换时会自动关闭它再写入。</span></div>') : '');
+      n.innerHTML = T('<div class="z-row"><span class="z-label">账号切换</span><span class="z-text">切换会一次写入两个客户端：CodeBuddy CN IDE（需重新打开）与 VS Code 里的 CodeBuddy 插件（需重载窗口）。两边的登录态各自独立存储，但账号体系相同，所以只需导入一次。多个账号：在任一客户端换号登录后「本机导入」，或用「浏览器登录」直接添加手机号。</span></div>')
+        + (cb.running ? T('<div class="z-row"><span class="z-label">IDE 状态</span><span class="z-text">IDE 正在运行，切换时会自动关闭它再写入。</span></div>') : '')
+        + ((s.codebuddyVscClient && s.codebuddyVscClient.installed !== false)
+          ? T('<div class="z-row"><span class="z-label">VS Code</span><span class="z-text">切换不会关闭 VS Code；但它会缓存登录态，需完全退出并重新打开 VS Code 才会读到新账号（重载窗口不够）。未重开前插件界面仍显示旧账号，属正常。</span></div>')
+          : '');
     }
   } else if (hasIntl && !s.riskIdentity && umidOffer(s)) {
     n.style.display = '';
@@ -3678,6 +3711,7 @@ async function onCardClick(e) {
       toast(T('本机未安装 CodeBuddy CN IDE，无法切换：切换是把登录写入 IDE 凭据，由 IDE 应用。请先安装 IDE 并登录，再「本机导入」。'), false);
       return;
     }
+
     const client = (CLIENT_LABEL[a && a.product] ? T(CLIENT_LABEL[a && a.product]) : '') || (a && prodLabel(a.product)) || T('客户端');
     const tip = a && a.product === 'zcode'
       ? T('\n需先退出 ZCode；切换后重新打开 ZCode 即为新账号。当前登录会先保存到 CreditDaddy，不会丢号。')
@@ -3688,7 +3722,7 @@ async function onCardClick(e) {
           : a && a.product === 'loomy'
             ? T('\n切换会先关闭并重新打开 Loomy 客户端。注意：客户端界面的登录态存在其内部存储，若重开后仍显示旧账号，需在客户端内「退出登录」后重新登录。')
             : a && a.product === 'codebuddy'
-            ? T('\n需先退出 CodeBuddy CN IDE；切换会先关闭 IDE 再写入登录凭据，重新打开 IDE 即为新账号。当前登录会先保存到 CreditDaddy，不会丢号。')
+            ? T('\n会一次切换两个客户端：CodeBuddy CN IDE（会自动关闭，重新打开即为新账号）与 VS Code 里的 CodeBuddy 插件（不关闭 VS Code，但需完全退出并重新打开 VS Code 才生效，重载窗口不够）。当前登录会先保存到 CreditDaddy，不会丢号。')
             : a && a.product === 'trae'
             ? T('\n需先退出 Trae；切换后重新打开 Trae 即为新账号。当前登录会先自动快照保存到 CreditDaddy，不会丢号。')
             : a && a.product === 'qoder'
@@ -3709,6 +3743,8 @@ async function onCardClick(e) {
       const msg = r && r.alreadyActive ? client + T(' 当前已是该账号')
         : (r && r.closedClient ? T('已关闭并切换 ') : '') + client + T(' 已切换到 ') + (a && a.name || id);
       toast(msg);
+      // VS Code 版返回 reloadHint：晚一步单独提示，避免被主消息覆盖
+      if (r && r.reloadHint) setTimeout(() => toast(T(r.reloadHint), true), 700);
       await loadStatus(); await loadAccounts();
       // 桌面版切号后自动唤醒打开客户端，免去手动查找客户端快捷方式
       if (a && a.product === 'zcode' && window.creditdaddy && typeof window.creditdaddy.openZcodeClient === 'function') {
@@ -4315,7 +4351,7 @@ const LOCAL_HINT = {
   '': '读取本机 Qoder 客户端（本地解密）、WorkBuddy 客户端（当前 + 历史会话）、ZCode 客户端（本地解密）、mirasim 客户端（本地解密）已登录的账号，token 不出本机；同时扫描旧版 Qoder IDE / CLI 文件。',
   qoder: '读取本机 Qoder / Qoder CN 客户端已登录的账号（本地解密 auth.v1.dat），token 不出本机；同时扫描旧版 Qoder IDE / CLI 文件。',
   workbuddy: '读取本机 WorkBuddy 客户端的当前会话与历史会话（CodeBuddyExtension 凭据目录），token 不出本机。',
-  codebuddy: '读取本机 CodeBuddy CN IDE 当前登录的账号（本地解密 %APPDATA%\\CodeBuddy CN 内的 state.vscdb），token 不出本机。多个账号需先在 IDE 里分别登录并逐个导入。',
+  codebuddy: '读取本机 CodeBuddy CN IDE 与 VS Code 里 CodeBuddy 插件当前登录的账号（本地解密各自的 state.vscdb），token 不出本机。切换时两个客户端一起切。',
   zcode: '读取本机 ZCode 客户端当前登录的账号（本地解密 ~/.zcode/v2/credentials.json），token 不出本机。',
   mirasim: '读取本机 mirasim 客户端当前登录的账号（本地解密 ~/.mirasim/setting.json），token 不出本机。',
   catpaw: '读取本机妙手（美团 CatPaw）客户端当前登录的账号（本地解密 %APPDATA%\\catpaw-moon\\catx-credential.json），token 不出本机。',
@@ -4347,15 +4383,20 @@ function openAdd(product) {
   // 浏览器登录的选项值以产品名开头（qoder / workbuddy / zcode-…）
   let firstDev = null;
   for (const o of $('dev-provider').options) {
-    const ok = !product || o.value.split('-')[0] === product;
+    // 归属优先看 data-product：codebuddy / qoder-cn 这类多段 value 用 split('-') 会切错，
+    // 过滤全落空时 select 会保持上一次的选中值（曾表现为「CodeBuddy 页默认登录到 Qoder 国际版」）
+    const owner = o.dataset.product || o.value.split('-')[0];
+    const ok = !product || owner === product;
     o.hidden = !ok;
     if (ok && !firstDev) firstDev = o.value;
   }
+  // 没有匹配项时清空选中，避免沿用上一次（跨产品）的选择
+  $('dev-provider').value = firstDev || '';
   if (firstDev) $('dev-provider').value = firstDev;
   $('dev-hint').textContent = (hasIncognito() ? T('在内置隐私窗口里登录（不带出系统浏览器已登录的账号），') : T('在浏览器里登录并授权，'))
     + T('完成后账号自动添加。')
     + (product === 'qoder' ? '' : T('WorkBuddy / ZCode 用浏览器登录的账号同样可以一键切换客户端。'))
-    + (product === 'codebuddy' ? T(' CodeBuddy CN 用浏览器登录的手机号可直接作为 IDE 的切换目标（无需先在 IDE 里登录）。') : '');
+    + (product === 'codebuddy' ? T(' CodeBuddy 用浏览器登录的手机号可直接作为切换目标（IDE 与 VS Code 插件一起切换，无需先在客户端里登录）。') : '');
   openModal('m-add');
   switchTab(isLoomy ? 'sms' : 'local');
   if (!isLoomy) localScan();
@@ -4365,7 +4406,7 @@ function openAdd(product) {
 async function localScan() {
   const box = $('scan-result');
   $('scan-status').textContent = T('扫描中（最多约 10 秒）…');
-  box.innerHTML = T('<div class="hint">正在读取本机客户端凭据（Qoder / WorkBuddy / CodeBuddy CN / ZCode / mirasim / 妙手 / Trae / MiniMax）…</div>');
+  box.innerHTML = T('<div class="hint">正在读取本机客户端凭据（Qoder / WorkBuddy / CodeBuddy（IDE 与 VS Code 插件）/ ZCode / mirasim / 妙手 / Trae / MiniMax）…</div>');
   try {
     const r = await api('/api/local/scan', { method: 'POST' });
     $('scan-status').textContent = '';
@@ -5056,7 +5097,7 @@ $('btn-export-dash').onclick = () => { $('ex-provider').value = ''; refreshExpor
 $('btn-export').onclick = () => {
   const v = state.view;
   // ZCode 是单一 provider，直接按 provider 选；其余产品页按产品线（p:）；仪表盘 / 10Router 导出全部
-  $('ex-provider').value = v === 'zcode' ? 'zcode' : (v === 'qoder' || v === 'workbuddy' || v === 'mirasim' || v === 'catpaw' || v === 'trae' || v === 'minimax') ? 'p:' + v : '';
+  $('ex-provider').value = v === 'zcode' ? 'zcode' : (v === 'qoder' || v === 'workbuddy' || v === 'codebuddy' || v === 'mirasim' || v === 'catpaw' || v === 'trae' || v === 'minimax') ? 'p:' + v : '';
   refreshExportNote();
   openModal('m-export');
 };

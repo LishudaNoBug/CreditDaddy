@@ -41,7 +41,7 @@ export const PROVIDER_LABEL = {
   'qoder-cn': 'Qoder 国内版',
   workbuddy: 'WorkBuddy 国内版',
   'workbuddy-intl': 'WorkBuddy 国际版',
-  codebuddy: 'CodeBuddy CN',
+  codebuddy: 'CodeBuddy',
   zcode: 'ZCode',
   mirasim: 'mirasim',
   catpaw: '妙手',
@@ -59,7 +59,9 @@ export const PROVIDER_LABEL = {
 export const productOf = (provider) => {
   const p = String(provider);
   if (p.startsWith('workbuddy')) return 'workbuddy';
-  if (p === 'codebuddy') return 'codebuddy';
+  // CodeBuddy 只有一条产品线：IDE 与 VS Code 插件共用账号体系，切换时一次写两边。
+  // 'codebuddy-vsc' 是过渡期用过的 provider，历史数据按同一产品线归并，避免掉到 qoder 分支
+  if (p === 'codebuddy' || p === 'codebuddy-vsc') return 'codebuddy';
   if (p.startsWith('zcode')) return 'zcode';
   if (p === 'mirasim') return 'mirasim';
   if (p === 'catpaw') return 'catpaw';

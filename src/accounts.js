@@ -183,6 +183,19 @@ export function refreshContext(account, log) {
           }
         } catch (e) { log?.('同步到 CodeBuddy CN IDE 失败：' + e.message); }
       }
+      // VS Code 版同理，但 VS Code 常驻：运行中写入会被插件内存态覆盖，
+      // 只能等用户重载窗口后由插件自己刷新，故运行中一律跳过
+      if (account.provider === 'codebuddy-vsc') {
+        const { currentCodebuddyVscUid, writeCodebuddyVscSession, codebuddyVscRunning } = await import('./codebuddyVsc.js');
+        try {
+          if (codebuddyVscRunning()) {
+            log?.('VS Code 正在运行，跳过 token 回写（重载窗口后插件会自动刷新）');
+          } else if (account.uid && await currentCodebuddyVscUid() === account.uid) {
+            await writeCodebuddyVscSession(account);
+            log?.('已同步新 token 到 CodeBuddy VS Code 插件');
+          }
+        } catch (e) { log?.('同步到 CodeBuddy VS Code 失败：' + e.message); }
+      }
       if (account.provider.startsWith('workbuddy')) {
         const { currentWorkbuddyUid, writeWorkbuddySession } = await import('./workbuddyLocal.js');
         try {

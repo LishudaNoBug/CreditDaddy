@@ -6,13 +6,7 @@
  *   CodeBuddy CN IDE：%APPDATA%\CodeBuddy CN\User\globalStorage\state.vscdb（SQLite ItemTable）
  * 因此切换 WorkBuddy 的会话文件不会影响 IDE 的登录态，必须单独写入。
  *
- * secret 键（值 = `{"type":"Buffer","data":[...]}`）：
- *   secret://{"extensionId":"tencent-cloud.coding-copilot","key":"planning-genie.new.accessTokencn"}
- * data 前 3 字节是 "v10"（Electron OSCrypt / Chromium 格式），其后为
- *   12 字节 nonce + AES-256-GCM 密文 + 16 字节 tag，
- * 主密钥在 <userData>/Local State 的 os_crypt.encrypted_key（base64，前 5 字节 "DPAPI"），
- * 由 Windows DPAPI（CurrentUser）保护。
- *
+ * 加解密与 SQLite 细节见 vscdbCrypt.js（与 VS Code 插件版共用同一套底座）。
  * 解密后结构与 WorkBuddy 会话文件同构：
  *   { account: { uid, nickname, uin… }, auth: { accessToken, refreshToken, expiresAt, domain… }, accounts: [...] }
  * 所以账号库里直接复用 meta.session 承载这份模板。
@@ -22,15 +16,17 @@
  */
 
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import cp from 'node:child_process';
+import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { inspectToken } from './workbuddyClient.js';
+import {
+  decryptV10, encryptV10, getOscryptMasterKey, readSecretJson, writeSecretJson, listSecretKeys,
+  _setOscryptKeyForTests,
+} from './vscdbCrypt.js';
 
-const V10 = Buffer.from('v10', 'ascii');
+export { decryptV10, encryptV10 };
+
 const EXE_NAME = 'CodeBuddy CN.exe';
 const APP_DIR_NAME = 'CodeBuddy CN';
 const USER_DATA_DIR_NAME = 'CodeBuddy CN';
@@ -134,242 +130,22 @@ export function terminateCodebuddyIde({ timeoutMs = 8000 } = {}) {
   return { closed: !codebuddyIdeRunning(), running: codebuddyIdeRunning(), supported: true };
 }
 
-// ─────────────────────── OSCrypt（v10 / AES-256-GCM） ───────────────────────
+// ─────────────────────── 主密钥 ───────────────────────
 
-/**
- * 解出 OSCrypt 主密钥（32 字节）。
- * Windows：Local State → os_crypt.encrypted_key → 去 "DPAPI" 前缀 → DPAPI(CurrentUser) 解密。
- * macOS / Linux：Electron 的 Keychain / libsecret 机制不同，暂不支持，明确报错。
- */
-let cachedMasterKey = null;
-export async function getCodebuddyIdeMasterKey() {
-  if (cachedMasterKey) return cachedMasterKey;
-  if (process.platform !== 'win32') {
-    throw new Error('当前平台暂不支持读取 CodeBuddy CN IDE 凭据（仅支持 Windows；macOS 走 Keychain，需单独适配）');
-  }
-  const file = codebuddyIdeLocalState();
-  let raw;
-  try {
-    raw = JSON.parse(await fsp.readFile(file, 'utf8'));
-  } catch (e) {
-    throw new Error(`读取 CodeBuddy CN IDE 的 Local State 失败：${e.message}`);
-  }
-  const b64 = raw?.os_crypt?.encrypted_key;
-  if (typeof b64 !== 'string' || !b64) {
-    throw new Error('CodeBuddy CN IDE 的 Local State 中没有 os_crypt.encrypted_key（客户端可能尚未登录过）');
-  }
-  const buf = Buffer.from(b64, 'base64');
-  const prefix = buf.subarray(0, 5).toString('ascii');
-  const blob = prefix === 'DPAPI' ? buf.subarray(5) : buf;
-  const key = await dpapiUnprotect(blob);
-  if (key.length !== 32) throw new Error(`OSCrypt 主密钥长度异常（${key.length} 字节，期望 32）`);
-  cachedMasterKey = key;
-  return key;
+export function getCodebuddyIdeMasterKey() {
+  return getOscryptMasterKey(codebuddyIdeLocalState());
 }
 
 /** 测试钩子：注入主密钥（避免测试机依赖 Local State） */
-export function _setMasterKeyForTests(key) { cachedMasterKey = key || null; }
-
-/** Windows DPAPI 解密（异步子进程，绝不 spawnSync 卡住 Electron 主进程） */
-function dpapiUnprotect(blob) {
-  const tmpIn = path.join(os.tmpdir(), `cd-dpapi-${process.pid}-${crypto.randomBytes(4).toString('hex')}.in`);
-  const tmpOut = `${tmpIn}.out`;
-  fs.writeFileSync(tmpIn, blob, { mode: 0o600 });
-  const q = (p) => String(p).replace(/'/g, "''");
-  const script = [
-    'Add-Type -AssemblyName System.Security',
-    `$b = [IO.File]::ReadAllBytes('${q(tmpIn)}')`,
-    '$p = [Security.Cryptography.ProtectedData]::Unprotect($b, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)',
-    `[IO.File]::WriteAllBytes('${q(tmpOut)}', $p)`,
-  ].join('; ');
-  const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  const cleanup = () => {
-    try { fs.unlinkSync(tmpIn); } catch { /* 已删 */ }
-    try { fs.unlinkSync(tmpOut); } catch { /* 已删 */ }
-  };
-  return new Promise((resolve, reject) => {
-    const child = cp.spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
-      windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
-    });
-    let err = '';
-    const timer = setTimeout(() => { try { child.kill(); } catch { /* 已退出 */ } }, 15_000);
-    child.stderr.on('data', (c) => { err += c; });
-    child.on('error', (e) => { clearTimeout(timer); cleanup(); reject(new Error('无法调用 PowerShell 做 DPAPI 解密：' + e.message)); });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      try {
-        if (code !== 0) throw new Error((err || '').trim() || `DPAPI 解密进程退出码 ${code}`);
-        let out;
-        try { out = fs.readFileSync(tmpOut); } catch { throw new Error('DPAPI 解密未产生输出'); }
-        cleanup();
-        resolve(out);
-      } catch (e) {
-        cleanup();
-        reject(e);
-      }
-    });
-  });
-}
-
-/** v10 密文 → 明文（UTF-8） */
-export function decryptV10(masterKey, buf) {
-  if (!buf || buf.length < 31 || !buf.subarray(0, 3).equals(V10)) {
-    throw new Error('凭据不是 v10 加密格式（可能客户端版本已变更）');
-  }
-  const nonce = buf.subarray(3, 15);
-  const tag = buf.subarray(buf.length - 16);
-  const ct = buf.subarray(15, buf.length - 16);
-  const d = crypto.createDecipheriv('aes-256-gcm', masterKey, nonce);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
-}
-
-/** 明文（UTF-8） → v10 密文 */
-export function encryptV10(masterKey, plaintext) {
-  const nonce = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', masterKey, nonce);
-  const ct = Buffer.concat([c.update(String(plaintext), 'utf8'), c.final()]);
-  return Buffer.concat([V10, nonce, ct, c.getAuthTag()]);
-}
-
-// ─────────────────────── SQLite（state.vscdb） ───────────────────────
-
-/**
- * state.vscdb 读写。daemon 可能跑在 Electron 主进程（Node 22，node:sqlite 需 --experimental-sqlite）
- * 或纯 Node（Node 24 内置可用）：先试进程内模块，不可用时用自身二进制以
- * ELECTRON_RUN_AS_NODE 子进程执行同一段 SQL，避免为 SQLite 引入原生依赖。
- */
-let sqliteDriver = null;
-async function builtinSqlite() {
-  if (sqliteDriver !== null) return sqliteDriver;
-  try {
-    sqliteDriver = await import('node:sqlite');
-  } catch {
-    sqliteDriver = false;
-  }
-  return sqliteDriver;
-}
-
-const SQLITE_CHILD = `
-const { DatabaseSync } = require('node:sqlite');
-let input = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (c) => { input += c; });
-process.stdin.on('end', () => {
-  let out;
-  try {
-    const req = JSON.parse(input);
-    const db = new DatabaseSync(req.file, { timeout: 5000 });
-    try {
-      if (req.op === 'get') {
-        const row = db.prepare('SELECT value FROM ItemTable WHERE key = ?').get(req.key);
-        out = { ok: true, value: row ? String(row.value) : null };
-      } else if (req.op === 'set') {
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          const cur = db.prepare('SELECT key FROM ItemTable WHERE key = ?').get(req.key);
-          if (cur) db.prepare('UPDATE ItemTable SET value = ? WHERE key = ?').run(req.value, req.key);
-          else db.prepare('INSERT INTO ItemTable (key, value) VALUES (?, ?)').run(req.key, req.value);
-          db.exec('COMMIT');
-        } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
-        out = { ok: true };
-      } else if (req.op === 'keys') {
-        const rows = db.prepare('SELECT key FROM ItemTable WHERE key LIKE ?').all(req.pattern || '%');
-        out = { ok: true, keys: rows.map((r) => r.key) };
-      } else {
-        out = { ok: false, error: 'unknown op' };
-      }
-    } finally {
-      try { db.close(); } catch {}
-    }
-  } catch (e) { out = { ok: false, error: e.message }; }
-  process.stdout.write(JSON.stringify(out));
-});
-`;
-
-function sqliteChild(req) {
-  const major = Number(String(process.versions.node || '0').split('.')[0]) || 0;
-  const args = major < 23 ? ['--experimental-sqlite'] : [];
-  const env = { ...process.env };
-  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
-  return new Promise((resolve, reject) => {
-    const child = cp.spawn(process.execPath, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    const timer = setTimeout(() => { try { child.kill(); } catch { /* 已退出 */ } }, 20_000);
-    child.stdout.on('data', (c) => { out += c; });
-    child.stderr.on('data', (c) => { err += c; });
-    child.on('error', (e) => { clearTimeout(timer); reject(new Error('无法启动 SQLite 子进程：' + e.message)); });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code !== 0) return reject(new Error((err || '').trim() || `SQLite 子进程退出码 ${code}`));
-      try {
-        const j = JSON.parse(out.trim());
-        if (!j.ok) return reject(new Error(j.error || 'SQLite 操作失败'));
-        resolve(j);
-      } catch (e) {
-        reject(new Error('SQLite 子进程输出无法解析：' + e.message));
-      }
-    });
-    child.stdin.end(JSON.stringify(req));
-  });
-}
-
-// node:sqlite 自 Node 22.5 引入（22/23 需 --experimental-sqlite，23+ 默认可用）；
-// 桌面版 Electron 37 内置 Node 22，命令行版 Node 20 则完全没有该模块，给明确提示而不是崩在子进程
-const NODE_VER = String(process.versions.node || '0').split('.').map((n) => Number(n) || 0);
-const SQLITE_SUPPORTED = NODE_VER[0] > 22 || (NODE_VER[0] === 22 && NODE_VER[1] >= 5);
-
-async function sqliteRun(req) {
-  if (!SQLITE_SUPPORTED) {
-    throw new Error(`读取 CodeBuddy CN IDE 凭据需要 Node 22.5+（当前 ${process.versions.node}）；桌面版已内置，命令行版请升级 Node 或改用桌面版`);
-  }
-  const mod = await builtinSqlite();
-  if (mod) {
-    let db = null;
-    try {
-      // 走同步 API：Node 24 的 DatabaseSync，与子进程脚本语义一致
-      db = new mod.DatabaseSync(req.file, { timeout: 5000 });
-      if (req.op === 'get') {
-        const row = db.prepare('SELECT value FROM ItemTable WHERE key = ?').get(req.key);
-        return { value: row ? String(row.value) : null };
-      }
-      if (req.op === 'set') {
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          const cur = db.prepare('SELECT key FROM ItemTable WHERE key = ?').get(req.key);
-          if (cur) db.prepare('UPDATE ItemTable SET value = ? WHERE key = ?').run(req.value, req.key);
-          else db.prepare('INSERT INTO ItemTable (key, value) VALUES (?, ?)').run(req.key, req.value);
-          db.exec('COMMIT');
-        } catch (e) {
-          try { db.exec('ROLLBACK'); } catch { /* 事务未开 */ }
-          throw e;
-        }
-        return {};
-      }
-      if (req.op === 'keys') {
-        const rows = db.prepare('SELECT key FROM ItemTable WHERE key LIKE ?').all(req.pattern || '%');
-        return { keys: rows.map((r) => r.key) };
-      }
-      throw new Error('unknown op');
-    } finally {
-      try { db?.close(); } catch { /* 已关闭 */ }
-    }
-  }
-  return sqliteChild(req);
+export function _setMasterKeyForTests(key) {
+  _setOscryptKeyForTests(codebuddyIdeLocalState(), key || null);
 }
 
 // ─────────────────────── 会话读取 / 写入 ───────────────────────
 
 /** 找出 IDE 里承载登录态的 secret 键（优先国内版） */
 async function findSecretKeys() {
-  const keys = new Set();
-  try {
-    const r = await sqliteRun({ op: 'keys', file: codebuddyIdeStateDb(), pattern: '%accessToken%' });
-    for (const k of r.keys || []) {
-      if (k.startsWith('secret://') && k.includes('coding-copilot')) keys.add(k);
-    }
-  } catch { /* 主查询失败时按固定键尝试 */ }
+  const keys = new Set(await listSecretKeys(codebuddyIdeStateDb(), '%accessToken%'));
   keys.add(SECRET_KEY_CN);
   keys.add(SECRET_KEY_INTL);
   return [...keys];
@@ -382,29 +158,9 @@ async function findSecretKeys() {
 export async function readCodebuddyIdeSession() {
   const file = codebuddyIdeStateDb();
   if (!fs.existsSync(file)) return null;
-  const masterKey = await getCodebuddyIdeMasterKey();
-  const errors = [];
-  for (const key of await findSecretKeys()) {
-    let rawValue;
-    try {
-      const r = await sqliteRun({ op: 'get', file, key });
-      rawValue = r.value;
-    } catch (e) { errors.push(e.message); continue; }
-    if (!rawValue) continue;
-    try {
-      const parsed = JSON.parse(rawValue);
-      const data = Buffer.isBuffer(parsed?.data) ? parsed.data : Buffer.from(parsed?.data || []);
-      const plain = data.length >= 31 && data.subarray(0, 3).equals(V10)
-        ? decryptV10(masterKey, data)
-        : Buffer.from(parsed?.data || []).toString('utf8');
-      const session = JSON.parse(plain);
-      if (session?.auth?.accessToken) return { session, key, file };
-    } catch (e) {
-      errors.push(`${key}: ${e.message}`);
-    }
-  }
-  if (errors.length) throw new Error('读取 CodeBuddy CN IDE 登录态失败：' + errors[0]);
-  return null;
+  const r = await readSecretJson({ stateDb: file, localState: codebuddyIdeLocalState(), keys: await findSecretKeys() });
+  if (!r?.session?.auth?.accessToken) return null;
+  return { session: r.session, key: r.key, file };
 }
 
 /** 当前 IDE 登录的 uid（未登录 / 读取失败返回 null） */
@@ -466,8 +222,9 @@ export async function codebuddyIdeLiveAccount() {
 function backupStateDb(file) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const bak = `${file}.creditdaddy.${stamp}.bak`;
-  try { fs.copyFileSync(file, bak); } catch { /* 备份失败不阻断切换，但会在返回值里体现 */ }
-  return bak;
+  let ok = false;
+  try { fs.copyFileSync(file, bak); ok = true; } catch { /* 备份失败不阻断切换，但会在返回值里体现 */ }
+  return ok ? bak : null;
 }
 
 /**
@@ -480,7 +237,6 @@ export async function writeCodebuddyIdeSession(account) {
   if (!s?.account) throw new Error('该账号缺少 CodeBuddy CN IDE 会话信息，请从本机重新导入后再切换');
   const file = codebuddyIdeStateDb();
   if (!fs.existsSync(file)) throw new Error('未找到 CodeBuddy CN IDE 的登录数据库，请先在 IDE 里登录一次');
-  const masterKey = await getCodebuddyIdeMasterKey();
 
   // 顺带读出 IDE 当前会话：previousUid 用于防丢号回显，
   // sessionState 则是 IDE 生成的会话标识（浏览器登录 / 手工 Token 导入的账号没有它）
@@ -504,12 +260,10 @@ export async function writeCodebuddyIdeSession(account) {
     auth,
     accounts: Array.isArray(s.accounts) && s.accounts.length ? s.accounts : (Array.isArray(current?.accounts) ? current.accounts : []),
   };
-  const sealed = encryptV10(masterKey, JSON.stringify(session));
-  const value = JSON.stringify({ type: 'Buffer', data: [...sealed] });
+
   const backup = backupStateDb(file);
-  // 优先写国内版键；不存在时写国际版键，两者都没有则补国内版键（新装未登录的 IDE 不走到这里）
   const keys = await findSecretKeys();
   const target = keys.includes(SECRET_KEY_CN) ? SECRET_KEY_CN : keys[0] || SECRET_KEY_CN;
-  await sqliteRun({ op: 'set', file, key: target, value });
+  await writeSecretJson({ stateDb: file, localState: codebuddyIdeLocalState(), key: target, value: session });
   return { file, previousUid, backup };
 }
