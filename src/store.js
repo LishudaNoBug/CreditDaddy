@@ -215,6 +215,8 @@ export function publicAccount(a) {
   return {
     id: a.id,
     name: a.name,
+    // 用户手写的账号备注（只存本机 accounts.json，随卡片图标悬浮展示；不参与任何上游请求）
+    note: a.note || null,
     provider: a.provider,
     product: productOf(a.provider),
     tokenMasked: maskToken(a.token),

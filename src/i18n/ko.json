@@ -1865,5 +1865,10 @@
   "切换已写入，但 VS Code 主进程会缓存登录态：请完全退出 VS Code 再重新打开（仅重载窗口不够）": "전환은 기록되었지만 VS Code는 메인 프로세스에서 로그인 정보를 캐시합니다: VS Code를 완전히 종료한 뒤 다시 실행하세요(창 다시 로드는 충분하지 않습니다).",
   "还没有 CodeBuddy 账号。<br>点「添加账号 → 本机导入」可读取本机 CodeBuddy CN IDE / VS Code 插件当前登录的账号（本地解密 state.vscdb，token 不出本机），也可用「浏览器登录」直接添加其他手机号。切换时 IDE 与 VS Code 插件会一起切过去（VS Code 需完全退出重开才生效）。": "아직 CodeBuddy 계정이 없습니다.<br>「계정 추가 → 로컬 가져오기」를 누르면 CodeBuddy CN IDE / VS Code 확장에 로그인된 계정을 읽을 수 있습니다(state.vscdb는 로컬에서 복호화되며 token은 외부로 전송되지 않습니다). 「브라우저 로그인」으로 다른 휴대폰 번호를 추가할 수도 있습니다. 전환은 IDE와 VS Code 확장에 한 번에 적용됩니다(VS Code는 완전히 종료 후 다시 실행해야 합니다).",
   "<div class=\"z-row\"><span class=\"z-label\">VS Code</span><span class=\"z-text\">切换不会关闭 VS Code；但它会缓存登录态，需完全退出并重新打开 VS Code 才会读到新账号（重载窗口不够）。未重开前插件界面仍显示旧账号，属正常。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">VS Code</span><span class=\"z-text\">전환해도 VS Code는 닫지 않습니다. 다만 로그인 정보를 캐시하므로 새 계정을 읽으려면 VS Code를 완전히 종료한 뒤 다시 실행해야 합니다(창 다시 로드는 충분하지 않습니다). 다시 실행하기 전까지 확장은 이전 계정을 표시하며 이는 정상입니다.</span></div>",
-  "\n会一次切换两个客户端：CodeBuddy CN IDE（会自动关闭，重新打开即为新账号）与 VS Code 里的 CodeBuddy 插件（不关闭 VS Code，但需完全退出并重新打开 VS Code 才生效，重载窗口不够）。当前登录会先保存到 CreditDaddy，不会丢号。": "\n두 클라이언트를 한 번에 전환합니다: CodeBuddy CN IDE(자동으로 닫히며 다시 열면 새 계정)와 VS Code의 CodeBuddy 확장(VS Code는 닫지 않지만 완전히 종료 후 다시 실행해야 하며, 창 다시 로드는 충분하지 않습니다). 현재 로그인은 먼저 CreditDaddy에 저장되므로 계정을 잃지 않습니다."
+  "\n会一次切换两个客户端：CodeBuddy CN IDE（会自动关闭，重新打开即为新账号）与 VS Code 里的 CodeBuddy 插件（不关闭 VS Code，但需完全退出并重新打开 VS Code 才生效，重载窗口不够）。当前登录会先保存到 CreditDaddy，不会丢号。": "\n두 클라이언트를 한 번에 전환합니다: CodeBuddy CN IDE(자동으로 닫히며 다시 열면 새 계정)와 VS Code의 CodeBuddy 확장(VS Code는 닫지 않지만 완전히 종료 후 다시 실행해야 하며, 창 다시 로드는 충분하지 않습니다). 현재 로그인은 먼저 CreditDaddy에 저장되므로 계정을 잃지 않습니다.",
+  "添加备注": "메모 추가",
+  "账号备注": "계정 메모",
+  "编辑备注": "메모 편집",
+  "只存本机，鼠标悬浮卡片上的便签图标即可查看": "이 컴퓨터에만 저장되며, 카드의 메모 아이콘에 마우스를 올리면 표시됩니다",
+  "<div class=\"z-row\"><span class=\"z-label\">账号切换</span><span class=\"z-text\">切换需要客户端完整登录快照：只有「本机导入」的账号能切；粘贴 Token / 浏览器登录 / 导入文件添加的账号只能查看额度与签到。切换后需重启 Qoder 生效（运行中可选「关闭并强制切换」）。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">계정 전환</span><span class=\"z-text\">전환에는 클라이언트의 전체 로그인 스냅샷이 필요합니다: 「로컬 가져오기」로 추가한 계정만 전환할 수 있으며, Token 붙여넣기 / 브라우저 로그인 / 파일 가져오기로 추가한 계정은 쿼터 확인과 체크인만 가능합니다. 전환 후 Qoder를 다시 시작해야 합니다(실행 중에는 「닫고 강제 전환」을 선택할 수 있습니다).</span></div>"
 }

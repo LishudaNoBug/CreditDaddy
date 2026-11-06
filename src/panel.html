@@ -52,7 +52,8 @@
     -webkit-font-smoothing: antialiased; transition: background .2s;
   }
   button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 22px 40px; }
+  /* 窗口最大化 / 全屏时内容跟着铺满：上限只防超宽屏把行拉散，不再固定挤在 1120px 窄栏里 */
+  .wrap { max-width: 1760px; margin: 0 auto; padding: 18px 22px 40px; }
   .num { font-variant-numeric: tabular-nums; }
 
   /* header */
@@ -464,6 +465,28 @@
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   #toast.err { border-color: var(--err); color: var(--err); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  /* 大屏（最大化 / 全屏）：容器铺满、卡片列数与字号同步放大，日志区也放开高度 */
+  @media (min-width: 1440px) {
+    body { font-size: 13.5px; }
+    .wrap { padding: 20px 30px 44px; }
+    .list { grid-template-columns: repeat(auto-fill, minmax(500px, 1fr)); gap: 12px; padding: 12px; }
+    .logs { max-height: 340px; }
+  }
+  @media (min-width: 1800px) {
+    body { font-size: 14px; }
+    .wrap { padding: 22px 40px 48px; }
+    .list { grid-template-columns: repeat(auto-fill, minmax(540px, 1fr)); }
+    .logs { max-height: 440px; }
+  }
+  /* 账号备注按钮：卡片左上角便签（无备注时低调，有备注常亮）；悬浮时由自绘气泡显示全文 */
+  .note-btn { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-3); cursor: pointer; flex: none; opacity: .5; transition: opacity .15s, color .15s, background .15s; }
+  .note-btn svg { width: 12px; height: 12px; }
+  .card:hover .note-btn { opacity: .9; }
+  .note-btn.has-note { opacity: 1; color: var(--warn); background: var(--warn-soft); }
+  .card .note-btn:hover { opacity: 1; color: var(--text); background: var(--active); }
+  .card .note-btn.has-note:hover { color: var(--warn); background: var(--warn-soft); }
+  #note-tip { position: fixed; z-index: 92; max-width: 300px; padding: 7px 10px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 12px; line-height: 1.6; box-shadow: var(--shadow); white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
+  #note-tip[hidden] { display: none; }
   @media (max-width: 560px) { .list { grid-template-columns: 1fr; } .wrap { padding: 12px; } }
 </style>
 </head>
@@ -1028,6 +1051,8 @@
 
 <input type="file" id="file-input" accept=".json,application/json" style="display:none">
 <div id="toast"></div>
+<!-- 备注悬浮气泡：卡片上放不下长备注，悬浮便签按钮时在这里展开 -->
+<div id="note-tip" hidden></div>
 
 <script>
 'use strict';
@@ -1077,6 +1102,8 @@ const I = {
   swap: svg('<path d="M7 7h13l-4-4"/><path d="M17 17H4l4 4"/>'),
   github: svg('<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65S8.93 17.38 9 18v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>'),
   credit: svg('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>'),
+  // 便签：账号备注按钮
+  note: svg('<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3z"/><path d="M15 3v6h6"/>'),
   gift: svg('<rect x="3" y="8" width="18" height="4"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>'),
   tune: svg('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/>'),
   // 齿轮：面板设置（比「推子」更通用地表达“设置”）
@@ -1303,6 +1330,33 @@ function toast(msg, ok) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 4200);
 }
+
+// ── 账号备注悬浮气泡 ──
+// 备注按钮很小，长文本塞进卡片会把首行撑乱——统一由这个 fixed 气泡展示：
+// 悬浮即出现，离开 / 滚动 / 点击立刻收起（pointer-events: none，不挡按钮点击）。
+const noteTipEl = $('note-tip');
+function hideNoteTip() { if (noteTipEl) noteTipEl.hidden = true; }
+function showNoteTip(btn) {
+  const text = btn.dataset.note || '';
+  if (!text || !noteTipEl) return;
+  noteTipEl.textContent = text;
+  noteTipEl.hidden = false;
+  const r = btn.getBoundingClientRect();
+  const t = noteTipEl.getBoundingClientRect();
+  noteTipEl.style.left = Math.max(8, Math.min(r.left, innerWidth - t.width - 8)) + 'px';
+  // 默认挂在按钮下方；贴近视口底部时翻到上方
+  noteTipEl.style.top = (r.bottom + 6 + t.height > innerHeight - 8 ? Math.max(8, r.top - t.height - 6) : r.bottom + 6) + 'px';
+}
+document.addEventListener('mouseover', (e) => {
+  const b = e.target.closest && e.target.closest('.note-btn');
+  if (b) showNoteTip(b);
+});
+document.addEventListener('mouseout', (e) => {
+  const b = e.target.closest && e.target.closest('.note-btn');
+  if (b && !(e.relatedTarget && b.contains(e.relatedTarget))) hideNoteTip();
+});
+window.addEventListener('scroll', hideNoteTip, true);
+document.addEventListener('dragstart', hideNoteTip, true);
 
 // ── API ──
 // 面板访问密码（在「设置」里开启，或 fnOS / CREDITDADDY_PASSWORD 环境变量注入时需要）。内存里的值优先：
@@ -1804,6 +1858,16 @@ function codebuddyCurrentPills(a) {
   return out;
 }
 
+/**
+ * 账号备注按钮：无备注时只在悬停卡片时淡淡露出，有备注则常亮。
+ * 备注全文放 data-note，由 #note-tip 悬浮气泡展开（长文本放 title 里看不到换行节奏）。
+ */
+function noteBtnHtml(a) {
+  const note = String(a.note || '').trim();
+  return '<button class="note-btn' + (note ? ' has-note' : '') + '" data-act="note" data-note="' + esc(note) + '"'
+    + ' aria-label="' + esc(note ? T('账号备注') : T('添加备注')) + '">' + I.note + '</button>';
+}
+
 function cardHtml(a) {
   const st = statusOf(a);
   const ex = expiryCell(a);
@@ -1812,6 +1876,7 @@ function cardHtml(a) {
   const canCheckin = CHECKIN_PRODUCTS.has(a.product);
   return '<div class="card" draggable="true" data-id="' + esc(a.id) + '">'
     + '<div class="row1"><div class="name-group">'
+    + noteBtnHtml(a)
     + T('<span class="name" data-act="rename" title="点击修改备注名">') + esc(a.name || T('(未命名)')) + '</span>'
     + provBadges(a.provider, true, a.flavor)
     + (a.product === 'codebuddy'
@@ -2227,7 +2292,9 @@ function renderStatus() {
   // 产品相关提示只在对应标签页出现
   const hasIntl = state.view === 'qoder' && state.region !== 'cn' && state.accounts.some((a) => a.provider === 'qoder');
   const n = $('notice');
-  n.classList.toggle('info', state.view === 'zcode' || state.view === 'mirasim' || state.view === 'catpaw' || state.view === 'trae' || state.view === 'minimax' || state.view === 'loomy' || state.view === 'codebuddy' || state.view === 'codebuddy-vsc' || (state.view === 'workbuddy' && s.workbuddyClient && s.workbuddyClient.installed === false) || (hasIntl && Boolean(s.riskIdentity)));
+  // Qoder 页常驻的「切换前提」备注（见下方分支）
+  const qoderSwitchTip = T('<div class="z-row"><span class="z-label">账号切换</span><span class="z-text">切换需要客户端完整登录快照：只有「本机导入」的账号能切；粘贴 Token / 浏览器登录 / 导入文件添加的账号只能查看额度与签到。切换后需重启 Qoder 生效（运行中可选「关闭并强制切换」）。</span></div>');
+  n.classList.toggle('info', state.view === 'qoder' || state.view === 'zcode' || state.view === 'mirasim' || state.view === 'catpaw' || state.view === 'trae' || state.view === 'minimax' || state.view === 'loomy' || state.view === 'codebuddy' || (state.view === 'workbuddy' && s.workbuddyClient && s.workbuddyClient.installed === false) || (hasIntl && Boolean(s.riskIdentity)));
   if (state.view === 'loomy') {
     n.style.display = '';
     n.innerHTML = T('<div class="z-row"><span class="z-label">本机凭据</span><span class="z-text">由本机 Loomy 客户端读取导入，约 14 天有效；支持多账号切换，可一键同步 10Router。</span></div>')
@@ -2277,16 +2344,20 @@ function renderStatus() {
   } else if (hasIntl && !s.riskIdentity && umidOffer(s)) {
     n.style.display = '';
     const busy = s.umid.installing || umidBusy;
-    n.innerHTML = T('Qoder 国际版只向带设备风控身份的请求下发「每天领 100 Credits」。这台 Linux / NAS 上没有 Qoder 客户端，')
+    n.innerHTML = qoderSwitchTip + T('Qoder 国际版只向带设备风控身份的请求下发「每天领 100 Credits」。这台 Linux / NAS 上没有 Qoder 客户端，')
       + T('可以安装「设备身份组件」：从 npm 官方包 @qoder-ai/qodercli 提取其内置的 UMID 程序（约 30MB 下载，校验 npm 完整性），装好后国际版即可领取（本机每天限领一个账号）。')
       + ' <button class="btn primary" id="btn-umid" style="margin-left:6px"' + (busy ? ' disabled' : '') + '>' + (busy ? T('安装中…') : T('安装设备身份组件')) + '</button>';
   } else if (hasIntl && !s.riskIdentity) {
     n.style.display = '';
-    n.textContent = T('Qoder 国际版领取需要本机安装 Qoder 客户端：Qoder 只向带设备风控身份（由客户端生成）的请求下发「每天领 100 Credits」。当前未检测到客户端，国际版账号将无法领取。');
+    n.innerHTML = qoderSwitchTip + T('Qoder 国际版领取需要本机安装 Qoder 客户端：Qoder 只向带设备风控身份（由客户端生成）的请求下发「每天领 100 Credits」。当前未检测到客户端，国际版账号将无法领取。');
   } else if (hasIntl) {
     n.style.display = '';
-    n.textContent = T('提示：Qoder 国际版每台设备每天只能有一个账号领取每日 100 Credits（服务端按设备限领），其余国际版账号会显示「本机已领」。')
+    n.innerHTML = qoderSwitchTip + T('提示：Qoder 国际版每台设备每天只能有一个账号领取每日 100 Credits（服务端按设备限领），其余国际版账号会显示「本机已领」。')
       + (s.riskSource === 'cli' && s.umid && s.umid.installed ? T('（风控身份来自设备身份组件 qodercli ') + s.umid.installed.version + T('）') : '');
+  } else if (state.view === 'qoder') {
+    // Qoder 页常驻备注：切换依赖客户端完整登录快照，这点不写出来没人知道
+    n.style.display = '';
+    n.innerHTML = qoderSwitchTip;
   } else {
     n.style.display = 'none';
   }
@@ -3801,6 +3872,21 @@ async function onCardClick(e) {
           } catch (e) {}
         }, 800);
       }
+    } catch (err) { toast(err.message, false); }
+    return;
+  }
+  if (act === 'note') {
+    const a = state.accounts.find((x) => x.id === id);
+    if (!a) return;
+    hideNoteTip();
+    const note = await uiPrompt(T('编辑备注'), a.note || '', {
+      okText: T('保存'),
+      placeholder: T('只存本机，鼠标悬浮卡片上的便签图标即可查看'),
+    });
+    if (note === null) return;
+    try {
+      await api('/api/accounts/' + encodeURIComponent(id), { method: 'PATCH', json: { note } });
+      await loadAccounts();
     } catch (err) { toast(err.message, false); }
     return;
   }

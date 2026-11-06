@@ -1865,5 +1865,10 @@
   "切换已写入，但 VS Code 主进程会缓存登录态：请完全退出 VS Code 再重新打开（仅重载窗口不够）": "切換已寫入，但 VS Code 主程序會快取登入狀態：請完全結束 VS Code 再重新開啟（僅重新載入視窗不夠）",
   "还没有 CodeBuddy 账号。<br>点「添加账号 → 本机导入」可读取本机 CodeBuddy CN IDE / VS Code 插件当前登录的账号（本地解密 state.vscdb，token 不出本机），也可用「浏览器登录」直接添加其他手机号。切换时 IDE 与 VS Code 插件会一起切过去（VS Code 需完全退出重开才生效）。": "還沒有 CodeBuddy 帳號。<br>點「新增帳號 → 本機匯入」可讀取本機 CodeBuddy CN IDE / VS Code 擴充功能目前登入的帳號（本機解密 state.vscdb，token 不會離開本機），也可用「瀏覽器登入」直接新增其他手機號。切換時 IDE 與 VS Code 擴充功能會一起切換（VS Code 需完全結束重開才生效）。",
   "<div class=\"z-row\"><span class=\"z-label\">VS Code</span><span class=\"z-text\">切换不会关闭 VS Code；但它会缓存登录态，需完全退出并重新打开 VS Code 才会读到新账号（重载窗口不够）。未重开前插件界面仍显示旧账号，属正常。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">VS Code</span><span class=\"z-text\">切換不會關閉 VS Code；但它會快取登入狀態，需完全結束並重新開啟 VS Code 才會讀到新帳號（重新載入視窗不夠）。未重開前擴充功能介面仍顯示舊帳號，屬正常。</span></div>",
-  "\n会一次切换两个客户端：CodeBuddy CN IDE（会自动关闭，重新打开即为新账号）与 VS Code 里的 CodeBuddy 插件（不关闭 VS Code，但需完全退出并重新打开 VS Code 才生效，重载窗口不够）。当前登录会先保存到 CreditDaddy，不会丢号。": "\n會一次切換兩個用戶端：CodeBuddy CN IDE（會自動關閉，重新開啟即為新帳號）與 VS Code 裡的 CodeBuddy 擴充功能（不關閉 VS Code，但需完全結束並重新開啟 VS Code 才生效，重新載入視窗不夠）。目前登入會先保存到 CreditDaddy，不會丟號。"
+  "\n会一次切换两个客户端：CodeBuddy CN IDE（会自动关闭，重新打开即为新账号）与 VS Code 里的 CodeBuddy 插件（不关闭 VS Code，但需完全退出并重新打开 VS Code 才生效，重载窗口不够）。当前登录会先保存到 CreditDaddy，不会丢号。": "\n會一次切換兩個用戶端：CodeBuddy CN IDE（會自動關閉，重新開啟即為新帳號）與 VS Code 裡的 CodeBuddy 擴充功能（不關閉 VS Code，但需完全結束並重新開啟 VS Code 才生效，重新載入視窗不夠）。目前登入會先保存到 CreditDaddy，不會丟號。",
+  "添加备注": "新增備註",
+  "账号备注": "帳號備註",
+  "编辑备注": "編輯備註",
+  "只存本机，鼠标悬浮卡片上的便签图标即可查看": "只存本機，滑鼠移到卡片上的便籤圖示即可查看",
+  "<div class=\"z-row\"><span class=\"z-label\">账号切换</span><span class=\"z-text\">切换需要客户端完整登录快照：只有「本机导入」的账号能切；粘贴 Token / 浏览器登录 / 导入文件添加的账号只能查看额度与签到。切换后需重启 Qoder 生效（运行中可选「关闭并强制切换」）。</span></div>": "<div class=\"z-row\"><span class=\"z-label\">帳號切換</span><span class=\"z-text\">切換需要用戶端完整登入快照：只有「本機匯入」的帳號能切；貼上 Token / 瀏覽器登入 / 匯入檔案新增的帳號只能查看額度與簽到。切換後需重新啟動 Qoder 生效（執行中可選「關閉並強制切換」）。</span></div>"
 }

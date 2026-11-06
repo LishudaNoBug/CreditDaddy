@@ -596,16 +596,22 @@ async function handleApi(req, res, url) {
     return json(res, 201, { account: publicAccount(account) });
   }
 
-  // 修改备注名
+  // 修改备注名 / 备注（按字段存在性更新：只传 note 时绝不能把备注名清空）
   const idMatch = p.match(/^\/api\/accounts\/([\w-]+)$/);
   if (idMatch && method === 'PATCH') {
     const body = await readBody(req);
-    const name = String(body?.name || '').trim().slice(0, 64) || null;
+    const has = (k) => body && Object.prototype.hasOwnProperty.call(body, k);
+    if (!has('name') && !has('note')) return json(res, 400, { error: '没有可修改的字段' });
+    const name = has('name') ? (String(body.name || '').trim().slice(0, 64) || null) : undefined;
+    const note = has('note') ? (String(body.note || '').trim().slice(0, 200) || null) : undefined;
     const found = await withAccounts((accounts) => {
       const a = accounts.find((x) => x.id === idMatch[1]);
+      if (!a) return null;
       // meta.renamed = 用户手改的备注名（10R 同名认领键）——捕获/重探不得再自动覆盖
-      if (a) { a.name = name; a.meta = { ...(a.meta || {}), renamed: Boolean(name) }; }
-      return a || null;
+      if (name !== undefined) { a.name = name; a.meta = { ...(a.meta || {}), renamed: Boolean(name) }; }
+      if (note !== undefined) a.note = note;
+      a.updatedAt = new Date().toISOString();
+      return a;
     });
     if (!found) return json(res, 404, { error: '账号不存在' });
     return json(res, 200, { account: publicAccount(found) });
