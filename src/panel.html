@@ -148,6 +148,12 @@
   .comp-chip[data-comp-toggle] { cursor: pointer; }
   .comp-chip .sort-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .comp-chip .icon-btn.mini { width: 20px; height: 20px; }
+  /* 组件 chip 右侧的小眼睛：只控制顶栏标签是否显示，不影响仪表盘卡片 */
+  .comp-chip .tab-eye { width: 18px; height: 18px; margin-left: 4px; padding: 0; flex: none; border: 0; border-radius: 999px; background: transparent; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .comp-chip .tab-eye svg { width: 12px; height: 12px; }
+  .comp-chip .tab-eye:hover { background: var(--border-subtle); }
+  .comp-chip .tab-eye.on { color: rgb(var(--accent-rgb)); background: rgba(var(--accent-rgb), .14); }
+  .comp-chip .tab-eye:disabled { opacity: .22; cursor: default; background: transparent; color: var(--text-3); }
   .comp-chip[draggable] { cursor: grab; }
   .comp-chip.dragging { opacity: .4; }
   .comp-chip.drop-before { box-shadow: -3px 0 0 0 var(--ok); }
@@ -1178,6 +1184,21 @@ const compVisible = (id) => !state.hidden.has(id);
 function saveHiddenComps() {
   try { localStorage.setItem(HIDDEN_COMP_KEY, JSON.stringify([...state.hidden])); } catch {}
 }
+
+// ── 顶栏标签显隐：与「组件显隐」相互独立 —— 关掉只是把该组件的标签从顶栏拿掉，
+//    仪表盘卡片、页面本身照常可用（可从仪表盘卡片点进去） ──
+const HIDDEN_TAB_KEY = 'qd_hidden_tabs';
+state.tabHidden = (() => {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(HIDDEN_TAB_KEY) || '[]'); } catch { list = []; }
+  const ids = COMPONENTS.map((c) => c.id);
+  return new Set(Array.isArray(list) ? list.filter((v) => ids.includes(v)) : []);
+})();
+function saveHiddenTabs() {
+  try { localStorage.setItem(HIDDEN_TAB_KEY, JSON.stringify([...state.tabHidden])); } catch {}
+}
+// 顶栏标签是否显示：组件整体隐藏时标签必然不显示
+const tabVisible = (id) => compVisible(id) && !state.tabHidden.has(id);
 
 // ── 排序体系 ──
 // 组件顺序：仪表盘产品卡与顶部标签栏按此顺序同步渲染（↑↓ 在右上角设置里调整）
@@ -4923,7 +4944,7 @@ function applyComponents() {
   }
   for (const c of COMPONENTS) {
     const btn = document.querySelector('#nav button[data-view="' + c.id + '"]');
-    if (btn) btn.style.display = compVisible(c.id) ? '' : 'none';
+    if (btn) btn.style.display = tabVisible(c.id) ? '' : 'none';
   }
   if (state.view !== 'dash' && !compVisible(state.view)) {
     history.replaceState(null, '', location.pathname + location.search);
@@ -4988,10 +5009,15 @@ function renderCompMenu() {
     const c = COMPONENTS.find((x) => x.id === id);
     if (!c) return '';
     const vis = compVisible(id);
+    const tabOn = tabVisible(id);
     return '<span class="comp-chip' + (vis ? '' : ' off') + '" draggable="true" data-drag-comp="' + id + '" data-comp-toggle="' + id + '"'
       + ' title="' + T('点击切换显隐') + ' · ' + T('按住拖动调整顺序') + '">'
       + T('<span class="drag-grip">') + I.grip + '</span>'
       + '<span class="sort-name">' + esc(T(c.label)) + '</span>'
+      + '<button class="tab-eye' + (tabOn ? ' on' : '') + '" data-tab-toggle="' + id + '" draggable="false"' + (vis ? '' : ' disabled')
+      + ' aria-pressed="' + (tabOn ? 'true' : 'false') + '"'
+      + ' title="' + esc(T(tabOn ? '顶栏已显示，点击隐藏该标签' : '顶栏已隐藏，点击显示该标签')) + '">'
+      + (tabOn ? I.eye : I.eyeOff) + '</button>'
       + '</span>';
   }).join('');
   const sortSections = PRODUCTS.filter((p) => compVisible(p.id) && ofProduct(p.id).length).map((p) => {
@@ -5017,7 +5043,7 @@ function renderCompMenu() {
     T('<div class="comp-menu-title">自动签到</div>')
     + '<div class="hint">' + autoCheckinHint() + '</div>'
     + T('<div class="comp-menu-title">组件顺序（仪表盘与标签栏同步）</div>')
-    + T('<div class="sort-hint">点按切换显隐（置灰 = 隐藏）；按住拖动调整顺序。</div>')
+    + T('<div class="sort-hint">点按切换显隐（置灰 = 隐藏）；点右侧小眼睛开关该组件在顶栏的标签；按住拖动调整顺序。</div>')
     + '<div class="comp-chips">' + compChips + '</div>'
     + T('<div class="comp-menu-title">账号卡片排序</div>')
     + (sortSections || T('<div class="sort-hint">暂无账号</div>'));
@@ -5074,6 +5100,19 @@ $('btn-comp').addEventListener('click', async () => {
   $('znet-state').textContent = '';
 });
 $('comp-menu').addEventListener('click', (e) => {
+  // 小眼睛：只切换「顶栏是否显示该标签」，不改变组件本身的显隐
+  const tabToggle = e.target.closest && e.target.closest('[data-tab-toggle]');
+  if (tabToggle) {
+    e.preventDefault();
+    e.stopPropagation();
+    const id = tabToggle.dataset.tabToggle;
+    if (!compVisible(id)) return;   // 组件整体隐藏时无从显示标签
+    if (state.tabHidden.has(id)) state.tabHidden.delete(id); else state.tabHidden.add(id);
+    saveHiddenTabs();
+    applyComponents();
+    renderCompMenu();
+    return;
+  }
   const toggle = e.target.closest && e.target.closest('[data-comp-toggle]');
   if (toggle && Date.now() >= suppressToggleUntil) {
     const c = toggle.dataset.compToggle;
@@ -5106,6 +5145,7 @@ $('sec-block').addEventListener('click', (e) => {
 });
 
 $('comp-menu').addEventListener('dragstart', (e) => {
+  if (e.target.closest && e.target.closest('[data-tab-toggle]')) { dragCtx = null; e.preventDefault(); return; }
   const compEl = e.target.closest('[data-drag-comp]');
   const accEl = e.target.closest('[data-drag-acc]');
   dragCtx = compEl ? { type: 'comp', id: compEl.dataset.dragComp }
