@@ -355,3 +355,332 @@ test('writeMiniMaxAuth: 本机导入账号（客户端未运行）回写并 gene
     assert.equal(after.records['rec-y'].generation, 7);
   }
 });
+
+// ── 并发防重放 + 失效状态暴露 + 方案 A 双独立链切号 ──
+
+test('refreshAccountToken: 错峰并发（独立内存副本先后 401）绝不重放已作废的旧 refreshToken', async () => {
+  const acc = {
+    id: 'mm-race-test',
+    name: '并发测试号',
+    provider: 'minimax',
+    token: 'at-v1',
+    refreshToken: 'rt-v1',
+    expiresAt: new Date(Date.now() - 1000).toISOString(),
+  };
+  await store.saveAccounts([acc]);
+
+  // 模拟两个独立调用路径各自 loadAccounts() 得到的内存副本
+  const copy1 = (await store.loadAccounts()).find((a) => a.id === 'mm-race-test');
+  const copy2 = (await store.loadAccounts()).find((a) => a.id === 'mm-race-test');
+
+  let tokenCalls = 0;
+  const restore = stubFetch(async (url, init) => {
+    if (String(url).includes('/oauth2/token')) {
+      tokenCalls++;
+      const params = new URLSearchParams(init?.body || '');
+      assert.equal(params.get('refresh_token'), 'rt-v1', '只允许消费一次 rt-v1');
+      return jsonResponse(200, {
+        access_token: 'at-v2',
+        refresh_token: 'rt-v2',
+        expires_in: 3600,
+      });
+    }
+    return jsonResponse(404, {});
+  });
+
+  try {
+    // copy1 先完成刷新并落盘释放 inFlight 锁
+    const r1 = await client.refreshAccountToken(copy1);
+    assert.equal(r1.token, 'at-v2');
+    assert.equal(tokenCalls, 1);
+
+    // copy2 拿着旧副本 (at-v1, rt-v1) 紧接着进入：必须读盘复用 at-v2/rt-v2，绝不再打 /oauth2/token
+    const r2 = await client.refreshAccountToken(copy2);
+    assert.equal(r2.token, 'at-v2');
+    assert.equal(r2.refreshToken, 'rt-v2');
+    assert.equal(copy2.token, 'at-v2');
+    assert.equal(copy2.refreshToken, 'rt-v2');
+    assert.equal(tokenCalls, 1, '绝不能重放已消费的旧 refreshToken');
+  } finally {
+    restore();
+  }
+});
+
+test('withRefreshDedupe: 重叠并发搭车成功时同步更新后来者的内存副本', async () => {
+  const acc = {
+    id: 'mm-overlap-test',
+    name: '重叠测试号',
+    provider: 'minimax',
+    token: 'at-o1',
+    refreshToken: 'rt-o1',
+    expiresAt: new Date(Date.now() - 1000).toISOString(),
+  };
+  await store.saveAccounts([acc]);
+  const copy1 = (await store.loadAccounts()).find((a) => a.id === 'mm-overlap-test');
+  const copy2 = (await store.loadAccounts()).find((a) => a.id === 'mm-overlap-test');
+
+  let tokenCalls = 0;
+  const restore = stubFetch(async (url) => {
+    if (String(url).includes('/oauth2/token')) {
+      tokenCalls++;
+      await new Promise((r) => setTimeout(r, 30));
+      return jsonResponse(200, {
+        access_token: 'at-o2',
+        refresh_token: 'rt-o2',
+        expires_in: 3600,
+      });
+    }
+    return jsonResponse(404, {});
+  });
+
+  try {
+    const [r1, r2] = await Promise.all([
+      client.refreshAccountToken(copy1),
+      client.refreshAccountToken(copy2),
+    ]);
+    assert.equal(tokenCalls, 1);
+    assert.equal(r1.token, 'at-o2');
+    assert.equal(r2.token, 'at-o2');
+    assert.equal(copy2.token, 'at-o2');
+    assert.equal(copy2.refreshToken, 'rt-o2');
+  } finally {
+    restore();
+  }
+});
+
+test('方案 A 双独立链隔离: 浏览器后台链不被本机导入覆盖，本机导入只存客户端切号快照；反之刷新后台链保留切号快照', async () => {
+  const accountsMod = await import('../src/accounts.js');
+  await store.saveAccounts([]);
+
+  // 1. 浏览器登录建立独立后台链（钥匙 1）
+  const r1 = await accountsMod.addAccount({
+    provider: 'minimax',
+    uid: 'uid-dual-1',
+    name: '双链号',
+    token: 'at-bg-1',
+    refreshToken: 'rt-bg-1',
+    expiresAt: new Date(Date.now() + 3600000).toISOString(),
+    source: 'browser',
+    meta: { loginVia: 'device-code' },
+  }, { trusted: true });
+  assert.equal(r1.account.token, 'at-bg-1');
+  assert.equal(store.publicAccount(r1.account).hasClientAuth, false);
+  assert.equal(store.publicAccount(r1.account).canSwitch, true);
+
+  // 2. 同 UID 本机导入（带客户端切号快照钥匙 2）：绝不覆盖后台钥匙 1
+  const clientSnap = local.buildClientAuthFromOAuth({
+    token: 'at-cli-1',
+    refreshToken: 'rt-cli-1',
+    expiresAt: new Date(Date.now() + 3600000).toISOString(),
+    recordKey: 'rec-slot-fixed',
+  });
+  const r2 = await accountsMod.addAccount({
+    provider: 'minimax',
+    uid: 'uid-dual-1',
+    name: '双链号',
+    token: 'at-cli-1',
+    refreshToken: 'rt-cli-1',
+    source: 'local-app',
+    meta: { minimaxClientAuth: clientSnap },
+  }, { trusted: true });
+  assert.equal(r2.duplicate, true);
+  assert.equal(r2.account.token, 'at-bg-1', '后台钥匙 1 必须保持原样不被客户端链覆盖');
+  assert.equal(r2.account.refreshToken, 'rt-bg-1');
+  assert.equal(r2.account.meta.minimaxClientAuth.record.accessToken, 'at-cli-1', '客户端钥匙 2 已存入');
+  assert.equal(store.publicAccount(r2.account).hasClientAuth, true);
+
+  // 3. 重新浏览器登录刷新后台钥匙 1：客户端钥匙 2 完整保留
+  const r3 = await accountsMod.addAccount({
+    provider: 'minimax',
+    uid: 'uid-dual-1',
+    name: '双链号',
+    token: 'at-bg-2',
+    refreshToken: 'rt-bg-2',
+    source: 'browser',
+    meta: { loginVia: 'device-code' },
+  }, { trusted: true });
+  assert.equal(r3.account.token, 'at-bg-2');
+  assert.equal(r3.account.meta.minimaxClientAuth.record.accessToken, 'at-cli-1', '更新后台链不能冲掉客户端切号快照');
+});
+
+test('publicAccount: refreshGuard 失效链熔断后正确暴露 refreshDead=true，重新登录后自动清零', async () => {
+  const { withRefreshDedupe, __resetRefreshGuardForTests } = await import('../src/refreshGuard.js');
+  const accountsMod = await import('../src/accounts.js');
+  __resetRefreshGuardForTests();
+  await store.saveAccounts([]);
+
+  const added = await accountsMod.addAccount({
+    provider: 'minimax',
+    uid: 'uid-dead-1',
+    name: '熔断展示号',
+    token: 'at-dead-1',
+    refreshToken: 'rt-dead-1',
+    source: 'browser',
+  }, { trusted: true });
+
+  assert.equal(store.publicAccount(added.account).refreshDead, false);
+
+  await assert.rejects(() => withRefreshDedupe(added.account, async () => {
+    const e = new Error('invalid_grant');
+    e.auth = true;
+    throw e;
+  }), /invalid_grant/);
+
+  assert.equal(store.publicAccount(added.account).refreshDead, true);
+
+  // 重新登录换新 token 后，refreshDead 自动恢复为 false
+  const renewed = await accountsMod.addAccount({
+    provider: 'minimax',
+    uid: 'uid-dead-1',
+    token: 'at-fresh-2',
+    refreshToken: 'rt-fresh-2',
+    source: 'browser',
+  }, { trusted: true });
+  assert.equal(store.publicAccount(renewed.account).refreshDead, false);
+});
+
+test('switchMiniMaxTo: 方案 A 硬切换（未绑定拦截 / 运行中需 force / 回收旧号快照 / 原子写入 auth.json+auth-state.json+uid-cache）', async () => {
+  const slotKey = 'com.minimax.mcode.oauth.prod.cn\u0000slot-test-hash';
+  writeAuthJson({
+    [slotKey]: {
+      schemaVersion: 1,
+      accessToken: 'at-old-cli',
+      refreshToken: 'rt-old-cli',
+      tokenType: 'Bearer',
+      clientId: 'mcode-public',
+      scopes: ['agent.default'],
+      audience: 'agent-backend',
+      expiresAtMs: Date.now() + 3600000,
+      generation: 12,
+      loginEpoch: 'epoch-old-1',
+    },
+  });
+  fs.writeFileSync(local.minimaxAuthStatePath(), JSON.stringify({
+    schemaVersion: 2,
+    status: 'authenticated',
+    storeKind: 'file',
+    clientId: 'mcode-public',
+    scopes: ['agent.default'],
+    audience: 'agent-backend',
+    buildEnv: 'prod',
+    region: 'cn',
+    generation: 12,
+    expiresAtMs: Date.now() + 3600000,
+  }, null, 2));
+
+  // 1. 未绑定客户端快照时明确报 MINIMAX_NEED_CLIENT_AUTH
+  await assert.rejects(
+    () => local.switchMiniMaxTo({ id: 't1', uid: 'uid-b', name: '号B', token: 'at-bg-b', refreshToken: 'rt-bg-b' }, { requireClient: false }),
+    (err) => err.code === 'MINIMAX_NEED_CLIENT_AUTH',
+  );
+
+  const targetAcc = {
+    id: 't2',
+    uid: 'uid-b',
+    name: '号B',
+    token: 'at-bg-b',
+    refreshToken: 'rt-bg-b',
+    meta: {
+      minimaxClientAuth: local.buildClientAuthFromOAuth({
+        token: 'at-b-cli',
+        refreshToken: 'rt-b-cli',
+        expiresAt: new Date(Date.now() + 7200000).toISOString(),
+        recordKey: slotKey,
+      }),
+    },
+  };
+
+  try {
+    // 2. 客户端运行中且 force=false → 报 MINIMAX_RUNNING
+    local._setRunningForTests(true);
+    await assert.rejects(
+      () => local.switchMiniMaxTo(targetAcc, { force: false, requireClient: false }),
+      (err) => err.code === 'MINIMAX_RUNNING' && err.minimaxRunning === true,
+    );
+
+    // 3. force=true → 关闭客户端 + 回收旧号快照 + 原子写新 auth.json / auth-state.json / uid-cache
+    const res = await local.switchMiniMaxTo(targetAcc, { force: true, requireClient: false });
+    assert.equal(res.switched, true);
+    assert.equal(res.closedClient, true);
+    assert.equal(res.verified, true);
+    assert.equal(res.previousSnapshot.record.accessToken, 'at-old-cli');
+    assert.equal(res.previousSnapshot.record.refreshToken, 'rt-old-cli');
+    assert.equal(res.previousSnapshot.record.generation, 12);
+
+    const writtenAuth = JSON.parse(fs.readFileSync(local.minimaxAuthPath(), 'utf8'));
+    const writtenState = JSON.parse(fs.readFileSync(local.minimaxAuthStatePath(), 'utf8'));
+    assert.equal(writtenAuth.records[slotKey].accessToken, 'at-b-cli', '写入的是客户端专用钥匙 2，不是后台钥匙 1');
+    assert.equal(writtenAuth.records[slotKey].refreshToken, 'rt-b-cli');
+    assert.equal(writtenAuth.records[slotKey].generation, 13, 'generation 必须单调递增');
+    assert.equal(writtenState.generation, 13, 'auth-state.json 必须同步更新 generation');
+    assert.equal(writtenState.status, 'authenticated');
+    assert.equal(local.currentMiniMaxUid(), 'uid-b', 'uid-cache 同步更新后 currentMiniMaxUid 立刻指向目标号');
+
+    // 4. 再次切到同一个号 → alreadyActive
+    const again = await local.switchMiniMaxTo(targetAcc, { force: false, requireClient: false });
+    assert.equal(again.alreadyActive, true);
+    assert.equal(again.switched, false);
+  } finally {
+    local._setRunningForTests(null);
+  }
+});
+
+test('authDevice minimax-client: 绑定客户端独立切号凭据不改后台链，且校验目标 UID 防错号', async () => {
+  const { startDeviceFlow, pollDeviceFlow } = await import('../src/authDevice.js');
+  const accountsMod = await import('../src/accounts.js');
+  await store.saveAccounts([]);
+
+  const added = await accountsMod.addAccount({
+    provider: 'minimax',
+    uid: 'uid-target-99',
+    name: '目标号',
+    token: 'at-bg-keep',
+    refreshToken: 'rt-bg-keep',
+    source: 'browser',
+    meta: { loginVia: 'device-code' },
+  }, { trusted: true });
+
+  // 1. 扫码登成别的 UID → 必须拒绝绑定
+  let mockUid = 'uid-wrong-88';
+  const restore = stubFetch(async (url) => {
+    if (String(url).includes('/oauth2/device/code')) {
+      return jsonResponse(200, {
+        device_code: 'dc-1',
+        user_code: 'CODE-1',
+        verification_uri_complete: 'https://account.minimax.cn/oauth-authorize?user_code=CODE-1',
+        expires_in: 300,
+        interval: 2,
+      });
+    }
+    if (String(url).includes('/oauth2/token')) {
+      return jsonResponse(200, { access_token: 'at-cli-bound', refresh_token: 'rt-cli-bound', expires_in: 3600 });
+    }
+    if (String(url).includes('/user/profile')) {
+      return jsonResponse(200, { base_resp: { status_code: 0 }, user_id: mockUid, user_name: '测试' });
+    }
+    return jsonResponse(404, {});
+  });
+
+  try {
+    const f1 = await startDeviceFlow('minimax-client', { targetAccountId: added.account.id });
+    const p1 = await pollDeviceFlow(f1.sessionId);
+    assert.equal(p1.status, 'failed');
+    assert.match(p1.error, /不一致/);
+
+    // 2. 扫码登录正确目标 UID → 成功绑定客户端切号凭据且后台链纹丝不动
+    mockUid = 'uid-target-99';
+    const f2 = await startDeviceFlow('minimax-client', { targetAccountId: added.account.id });
+    const p2 = await pollDeviceFlow(f2.sessionId);
+    assert.equal(p2.status, 'ok');
+    assert.equal(p2.clientAuthBound, true);
+    assert.equal(p2.account.hasClientAuth, true);
+
+    const disk = (await store.loadAccounts()).find((a) => a.id === added.account.id);
+    assert.equal(disk.token, 'at-bg-keep', '后台签到链绝对不能被覆盖');
+    assert.equal(disk.refreshToken, 'rt-bg-keep');
+    assert.equal(disk.meta.minimaxClientAuth.record.accessToken, 'at-cli-bound');
+    assert.equal(disk.meta.minimaxClientAuth.record.refreshToken, 'rt-cli-bound');
+  } finally {
+    restore();
+  }
+});

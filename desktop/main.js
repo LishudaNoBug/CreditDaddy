@@ -14,9 +14,12 @@ const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { createPasswordStore } = require('./passwordStore');
 
-// 自动更新（electron-updater + GitHub Releases）。开发环境不装这个依赖也能跑，缺失时静默跳过
+// 自动更新（electron-updater + GitHub Releases）。开发环境不装这个依赖也能跑，缺失时静默跳过。
+// 本地自用构建：NO_UPDATE = true 彻底关闭更新通道——不加载 electron-updater、不联网检查、
+// 托盘与面板均不出现更新入口（Portable 版原本也跳过自更新，这里升格为硬开关）。
+const NO_UPDATE = true;
 let autoUpdater = null;
-try { ({ autoUpdater } = require('electron-updater')); } catch {}
+if (!NO_UPDATE) { try { ({ autoUpdater } = require('electron-updater')); } catch {} }
 
 const PORT = 47860;
 const START_HIDDEN = process.argv.includes('--hidden');
@@ -138,6 +141,7 @@ async function boot() {
  * Portable 版和开发模式没有自更新能力，直接跳过。
  */
 function setupAutoUpdate() {
+  if (NO_UPDATE) return;                              // 本构建已关闭更新：不注册任何定时检查
   if (!app.isPackaged) return;
   if (process.platform !== 'win32') return;          // macOS 构建未签名，Squirrel 装不上，先只做 Win 自更新
   if (process.env.PORTABLE_EXECUTABLE_DIR) return;   // portable 解压自包含，覆盖式更新会丢用户数据
@@ -326,11 +330,13 @@ function trayUpdateLabel() {
 // ── 检查更新面板弹窗：主进程只管状态机，UI 全交给面板（与 CreditDaddy 同一套设计语言） ──
 let updateUi = { phase: 'idle' };   // idle | checking | latest | available | downloading | downloaded | unsupported | error
 function updateUiSupported() {
+  if (NO_UPDATE) return false;
   return app.isPackaged && process.platform === 'win32' && !process.env.PORTABLE_EXECUTABLE_DIR;
 }
 function updateUiState() {
   return {
     supported: updateUiSupported(),
+    disabled: NO_UPDATE,          // 面板据此隐藏「检查更新」入口
     current: app.getVersion(),
     homepage: daemonInfo.homepage || DEFAULT_HOMEPAGE,
     ...updateUi,
@@ -1555,12 +1561,44 @@ function registerAuthWindowIpc() {
     try {
       const os = require('node:os');
       const fs = require('node:fs');
+      const { execFileSync } = require('node:child_process');
       const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-      const names = ['TRAE SOLO CN', 'Trae CN', 'TRAE SOLO', 'Trae'];
+      const names = ['Trae CN', 'Trae', 'TRAE SOLO CN', 'TRAE SOLO'];
+      const exes = names.map((n) => n + '.exe');
       for (const n of names) {
         const cand = path.join(local, 'Programs', n, n + '.exe');
         if (process.platform === 'win32' && fs.existsSync(cand)) {
           const err = await shell.openPath(cand);
+          if (!err) return { ok: true };
+        }
+      }
+      // 补查 Windows 卸载注册表，兼容自定义安装盘/目录（如 D:\Trae CN\Trae CN.exe）
+      if (process.platform === 'win32') {
+        const hives = [
+          'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+          'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+          'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+        ];
+        const found = [];
+        for (const hive of hives) {
+          try {
+            const buf = execFileSync('reg.exe', ['query', hive, '/s', '/v', 'DisplayIcon', '/f', 'Trae'],
+              { windowsHide: true, timeout: 4000, maxBuffer: 2 * 1024 * 1024 });
+            const text = (() => { try { return new TextDecoder('gbk').decode(buf); } catch { return buf.toString('utf8'); } })();
+            for (const line of text.split(/\r?\n/)) {
+              const m = line.match(/DisplayIcon\s+REG_SZ\s+(.+)$/i);
+              if (!m) continue;
+              let raw = m[1].trim().replace(/,\d+$/, '').trim();
+              if (raw.startsWith('"') && raw.endsWith('"')) raw = raw.slice(1, -1);
+              const base = path.basename(raw).toLowerCase();
+              const rank = exes.findIndex((exe) => exe.toLowerCase() === base);
+              if (rank >= 0 && fs.existsSync(raw)) found.push({ rank, path: raw });
+            }
+          } catch {}
+        }
+        found.sort((a, b) => a.rank - b.rank);
+        if (found[0]) {
+          const err = await shell.openPath(found[0].path);
           if (!err) return { ok: true };
         }
       }

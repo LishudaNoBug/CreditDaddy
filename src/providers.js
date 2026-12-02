@@ -11,12 +11,14 @@
 import { productOf } from './constants.js';
 import { checkinOne as checkinQoder, fetchQuotaUsage, fetchUserinfo, fetchUsageDetail } from './qoderClient.js';
 import { checkinWorkbuddy, fetchWorkbuddyQuota, inspectToken } from './workbuddyClient.js';
+import { fetchCodebuddyQuota } from './codebuddyAccounts.js';
 import { fetchZcodeQuota } from './zcodeClient.js';
 import { fetchMirasimQuota, fetchMirasimProfile } from './mirasimClient.js';
 import { fetchCatpawQuota, fetchCatpawProfile } from './catpawClient.js';
 import { fetchTraeQuota, checkinTrae, verifyTraeAccount } from './traeClient.js';
 import { fetchMiniMaxQuota, checkinMiniMax, verifyMiniMaxAccount } from './minimaxClient.js';
 import { fetchDoubaoStatus, checkinDoubao } from './doubaoClient.js';
+import { refreshLocalCookie } from './doubaoLocal.js';
 import { fetchLoomyQuota, verifyLoomyAccount } from './loomyClient.js';
 /** 从 userinfo 响应中挑一个可读的显示名 */
 export function displayNameFrom(ui) {
@@ -142,8 +144,10 @@ const PRODUCTS = {
     // 无 checkin：CodeBuddy CN IDE 只做「多账号保存 + 切换」。
     // 登录态存在 IDE 自己的 state.vscdb（%APPDATA%\CodeBuddy CN），与 WorkBuddy 桌面端的
     // CodeBuddyExtension\Data\Public\auth\*.info 是两套独立存储，切换必须走 codebuddyIde.writeCodebuddyIdeSession。
-    // 额度口径与 WorkBuddy 国内版一致（同一套 billing 接口与 codebuddy.cn 登录）。
-    quota: (account, ctx) => fetchWorkbuddyQuota(account, ctx),
+    // 额度口径与 WorkBuddy 国内版一致（同一套 billing 接口与 codebuddy.cn 登录）：
+    // 面板照常查询/展示每个账号的额度，但 CodeBuddy 账号**不计入**总览的「剩余积分」合计
+    // （两边是同一批账号，相加等于重复计数，见 panel.html 的 creditSum）。
+    quota: fetchCodebuddyQuota,
     verify: async (account) => {
       const info = inspectToken(account.token);
       if (!info.provider) throw new Error('不是 CodeBuddy 系登录 token');
@@ -216,12 +220,21 @@ const PRODUCTS = {
     // 网页会话捕获线（issue #32）：凭据是 doubao.com 会话 cookie（meta.cookieSiteSession.cookie）。
     // 每日签到 +200 额度（服务端幂等）；「额度」= 活动累计获得点数（progress.total_amount），
     // 与其他产品线的套餐/积分口径不同，面板以独立产品页呈现。
-    checkin: (account) => checkinDoubao(account),
+    //
+    // 本机导入账号（meta.doubaoLocal）每次签到/查额度前先从客户端 Cookie 库重读一次会话：
+    // 客户端重新登录、cookie 轮换都不需要用户重导（读不到就回落到账号里存的旧 cookie）。
+    checkin: async (account) => {
+      await refreshLocalCookie(account).catch(() => false);
+      return checkinDoubao(account);
+    },
     quota: async (account) => {
+      await refreshLocalCookie(account).catch(() => false);
       const cookie = account.meta?.cookieSiteSession?.cookie;
-      const st = await fetchDoubaoStatus(cookie);
+      const st = await fetchDoubaoStatus(cookie, account.uid);
       if (!st.auth) {
-        const e = new Error('豆包会话已失效，请重新登录捕获');
+        const e = new Error(account.meta?.doubaoLocal
+          ? '豆包客户端会话不可用（请确认客户端已登录，且没被其他程序占用 Cookie）'
+          : '豆包会话已失效，请重新登录捕获');
         e.auth = true;
         throw e;
       }

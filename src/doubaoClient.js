@@ -158,6 +158,12 @@ export async function checkinDoubao(account) {
     e.auth = true;
     throw e;
   }
+  if (code === 710010702) {
+    // 服务端「系统错误」：发放环节被拒。实测与请求形状无关（body 空 / scene / campaign_code
+    // 六种变体全同），同一账号 detail 正常、换个人号则同一请求幂等成功——
+    // 结论是服务端按账号状态拒绝，最典型的原因是飞书企业号不参与活动。
+    return { ...base, status: 'failed', message: '豆包服务端拒绝发放（系统错误 710010702，常见于飞书企业号/活动未开放），可在豆包客户端内手动签到' };
+  }
   if (code !== 0) return { ...base, status: 'failed', message: `${body.msg || body.message || '签到失败'}（code ${code}）` };
   const d = body.data || {};
   if (d.idempotent === true) return { ...base, status: 'already', message: '今天已签到（服务端幂等去重）' };

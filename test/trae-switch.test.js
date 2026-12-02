@@ -15,7 +15,7 @@ process.env.CREDITDADDY_HOME = path.join(tmp, 'cd');
 process.env.TRAE_HOME = path.join(tmp, 'trae');
 fs.mkdirSync(process.env.CREDITDADDY_HOME, { recursive: true });
 
-const { snapshotLive, switchTo, hasSlot, tcDecrypt,  _setRunningForTests } = await import('../src/traeLocal.js');
+const { snapshotLive, switchTo, clearLiveAuth, readLiveAuth, hasSlot, tcDecrypt, _setRunningForTests } = await import('../src/traeLocal.js');
 
 const WOE = [82,9,106,213,48,54,165,56,191,64,163,158,129,243,215,251,124,227,57,130,155,47,255,135,52,142,67,68,196,222,233,203,84,123,148,50,166,194,35,61,238,76,149,11,66,250,195,78,8,46,161,102,40,217,36,178,118,91,162,73,109,139,209,37];
 const VOE = [31,221,168,51,136,7,199,49,177,18,16,89,39,128,236,95,96,81,127,169,25,181,74,13,45,229,122,159,147,201,156,239,160,224,59,77,174,42,245,176,200,235,187,60,131,83,153,97,23,43,4,126,186,119,214,38,225,105,20,99,85,33,12,125];
@@ -107,4 +107,54 @@ test('快照跳过 Chromium 缓存目录（本机实测缓存占 91/106 MB）', 
   const slot = path.join(process.env.CREDITDADDY_HOME, 'trae-slots', '4444444444444444', 'Partitions', 'trae-webview');
   assert.ok(fs.existsSync(path.join(slot, 'WebStorage')), '登录数据要拷');
   assert.ok(!fs.existsSync(path.join(slot, 'Cache')), 'Cache 不该拷');
+});
+
+test('Trae 本地冷登出：先备份快照，再只清登录态与会话目录，保留工程配置与设备指纹', async () => {
+  _setRunningForTests(false);
+  loginAs('6666666666666666', '9000000000000006');
+  const storagePath = path.join(process.env.TRAE_HOME, 'User', 'globalStorage', 'storage.json');
+  const st = JSON.parse(fs.readFileSync(storagePath, 'utf8'));
+  st['iCubeServerData://icube.cloudide'] = 'srv-data';
+  st['iCubeAuthInfo://usertag'] = 'tag-data';
+  st['windowsState'] = { keep: true };
+  st['telemetry.machineId'] = 'keep-mid';
+  fs.writeFileSync(storagePath, JSON.stringify(st));
+  fs.mkdirSync(path.join(process.env.TRAE_HOME, 'Network'), { recursive: true });
+  fs.writeFileSync(path.join(process.env.TRAE_HOME, 'Network', 'Cookies'), 'cookie-data');
+  fs.mkdirSync(path.join(process.env.TRAE_HOME, 'Session Storage'), { recursive: true });
+  fs.writeFileSync(path.join(process.env.TRAE_HOME, 'Session Storage', 'LOCK'), 's');
+  fs.writeFileSync(path.join(process.env.TRAE_HOME, 'User', 'globalStorage', 'state.vscdb'), 'db-keep');
+
+  const r = await clearLiveAuth();
+  assert.equal(r.cleared, true);
+  assert.equal(r.hadLiveAuth, true);
+  assert.equal(r.prevUid, '6666666666666666');
+  assert.equal(r.removedKeys, 3);
+  assert.equal(readLiveAuth(), null, '冷登出后本机应处于未登录态');
+  assert.ok(hasSlot('6666666666666666'), '冷登出前必须自动留好旧号快照');
+
+  const after = JSON.parse(fs.readFileSync(storagePath, 'utf8'));
+  assert.equal(after['iCubeAuthInfo://icube.cloudide'], undefined);
+  assert.equal(after['iCubeServerData://icube.cloudide'], undefined);
+  assert.equal(after['iCubeAuthInfo://usertag'], undefined);
+  assert.deepEqual(after['windowsState'], { keep: true }, '非登录配置必须保留');
+  assert.equal(after['telemetry.machineId'], 'keep-mid', '设备指纹键必须保留');
+  assert.ok(after['iCubeAuthInfo://icube-dc:9000000000000006'], 'icube-dc 设备号键必须保留');
+  assert.equal(fs.existsSync(path.join(process.env.TRAE_HOME, 'Network')), false, '会话目录应清理');
+  assert.equal(fs.existsSync(path.join(process.env.TRAE_HOME, 'Session Storage')), false, 'Session Storage 应清理');
+  assert.equal(fs.readFileSync(path.join(process.env.TRAE_HOME, 'User', 'globalStorage', 'state.vscdb'), 'utf8'), 'db-keep', 'state.vscdb 不该删');
+
+  // 冷登出后未登录新号也能直接通过快照切回旧号
+  const back = await switchTo({ uid: '6666666666666666', name: 'u666' });
+  assert.equal(back.switched, true);
+  assert.equal(liveUid(), '6666666666666666', '冷登出后应能直接切回已快照的旧号');
+});
+
+test('Trae 本地冷登出：客户端在跑且未 force 时拒绝，且不动登录态', async () => {
+  _setRunningForTests(false);
+  loginAs('7777777777777777', '9000000000000007');
+  _setRunningForTests(true);
+  await assert.rejects(() => clearLiveAuth({ force: false }), (e) => e.traeRunning === true);
+  _setRunningForTests(false);
+  assert.equal(liveUid(), '7777777777777777', '拒绝时不能改动 storage.json');
 });

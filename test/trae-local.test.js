@@ -137,3 +137,39 @@ test('traePrimaryIds：同 deviceId 只认首个账号为真机号首账号（is
   const second = traeDevice('uid-2', null, 0);
   assert.match(second.deviceId, /^\d{8,}$/, '非首账号由调用方传 null 走稳定派生号');
 });
+
+// ── 签到接口的「设备名额」口径（本机 2026-11-14 实测：同机第二个号 claim 恒吃 9095）──
+const mkJsonRes = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+
+/** 注入 global fetch：status 接口成功、claim 返回指定信封 */
+function stubTraeClaim(claimBody) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => (String(url).includes('/checkin_credits/status')
+    ? mkJsonRes({ code: 0, checked_in: false, credits: 100, extra_credits: 100 })
+    : mkJsonRes(claimBody));
+  return () => { globalThis.fetch = real; };
+}
+
+test('checkinTrae：claim 吃 9095（设备名额已被同机另一个号领走）→ limited 而非 already/failed', async () => {
+  // 9095 的原文是「当前设备今日已经签到」，旧逻辑被「已经签到」正则先吃掉归 already，
+  // 徽标显示「今日已领」= 谎报（这个号一分没领到）；必须由 code 优先判成 limited
+  const restore = stubTraeClaim({ code: 9095, message: '当前设备今日已经签到，请明日再来哦～' });
+  const { checkinTrae } = await import('../src/traeClient.js');
+  try {
+    const r = await checkinTrae({ id: 't2', name: 'TraeB', provider: 'trae', token: 'a.b.c', uid: '129119313462747', meta: { deviceId: '3675017949746576' } });
+    assert.equal(r.status, 'limited');
+    assert.match(r.message, /每台设备每天限领一次/);
+  } finally { restore(); }
+});
+
+test('checkinTrae：HTTP 401 + code 1001 → auth 错误，服务端原话留在 serverMessage', async () => {
+  const real = globalThis.fetch;
+  const { checkinTrae } = await import('../src/traeClient.js');
+  globalThis.fetch = async () => mkJsonRes({ code: 1001, message: 'We are not able to authenticate you' }, 401);
+  try {
+    await assert.rejects(
+      checkinTrae({ id: 't1', name: 'TraeA', provider: 'trae', token: 'a.b.c', uid: '2310532757981610' }),
+      (e) => e.auth === true && e.authCode === 1001 && /authenticate/.test(String(e.serverMessage)),
+    );
+  } finally { globalThis.fetch = real; }
+});

@@ -8,6 +8,7 @@
 
 import { normalizeAccountInput, findDuplicate, loadAccounts, withAccounts, withSettings } from './store.js';
 import { productImpl, displayNameFrom } from './providers.js';
+import { clearRefreshDead } from './refreshGuard.js';
 
 export { displayNameFrom };
 
@@ -36,13 +37,35 @@ async function attachPendingWebSession(target) {
 
 /**
  * 用新记录刷新已存在账号（保留 id / 名字 / 签到记录）：
- *   token 不同 → 续期（换 token + 凭据元数据）；token 相同 → 只补全缺失的 uid / 邮箱 / 有效期 / refreshToken
+ *   凭据换新 → 续期（更新 token 和凭据元数据）；凭据相同 → 补全缺失字段
  * 返回是否有变化。
  */
 function refreshExisting(existing, incoming) {
   let changed = false;
   const set = (k, v) => { if (v && existing[k] !== v) { existing[k] = v; changed = true; } };
-  if (existing.token !== incoming.token) {
+
+  // 方案 A 双独立链保护：MiniMax 账号已持有浏览器设备码独立后台链（钥匙 1）时，
+  // 再从本机客户端导入只捕获客户端专用快照（钥匙 2），绝不用客户端链覆盖后台独立链，避免互踢。
+  const preserveMiniMaxBackend = existing.provider === 'minimax'
+    && incoming.source === 'local-app'
+    && Boolean(incoming.meta?.minimaxClientAuth)
+    && (existing.source === 'browser' || existing.meta?.loginVia === 'device-code');
+
+  if (preserveMiniMaxBackend) {
+    if (!existing.uid) set('uid', incoming.uid);
+    if (!existing.email) set('email', incoming.email);
+    const nextMeta = { ...(existing.meta || {}), minimaxClientAuth: incoming.meta.minimaxClientAuth };
+    if (JSON.stringify(nextMeta) !== JSON.stringify(existing.meta || {})) {
+      existing.meta = nextMeta;
+      changed = true;
+    }
+    if (changed) existing.updatedAt = new Date().toISOString();
+    return changed;
+  }
+
+  const codebuddyRefreshChanged = existing.provider === 'codebuddy'
+    && incoming.refreshToken && incoming.refreshToken !== existing.refreshToken;
+  if (existing.token !== incoming.token || codebuddyRefreshChanged) {
     set('token', incoming.token);
     // 换了 token 就必须连 refreshToken 一起换：新会话没带 refreshToken（WorkBuddy 会轮换它）时，
     // 用 set 的真值判断会留下服务端已作废的旧 refreshToken，之后每次刷新都失败，而「重新导入」
@@ -53,8 +76,13 @@ function refreshExisting(existing, incoming) {
     }
     set('expiresAt', incoming.expiresAt);
     if (incoming.verified !== undefined) existing.verified = incoming.verified;
-    // 换上了新凭据：旧 token 留下的失败结果（如「登录已失效，请重新登录」）不再成立，
+    if (incoming.source && existing.source !== incoming.source) {
+      existing.source = incoming.source;
+      changed = true;
+    }
+    // 换上了新凭据：清除进程内失效链熔断，并清掉旧 token 留下的失败结果，
     // 否则卡片会一直显示旧错误，直到下一次签到才被覆盖
+    clearRefreshDead(existing);
     if (existing.lastResult?.status === 'failed') { existing.lastResult = null; changed = true; }
     if (existing.verifyError) { delete existing.verifyError; changed = true; }
   } else {
@@ -150,6 +178,25 @@ export function importAccounts(list) {
 }
 
 /**
+ * 单独写入 MiniMax 账号的客户端切号专用凭据快照（钥匙 2：meta.minimaxClientAuth）。
+ * 绝不触碰账号顶层的后台签到/查额度链（account.token / refreshToken / expiresAt）。
+ */
+export function attachMiniMaxClientAuth({ accountId = null, uid = null, clientAuth }) {
+  if (!clientAuth?.record?.accessToken) return Promise.resolve(null);
+  return withAccounts((accounts) => {
+    const cur = accounts.find((a) => a.provider === 'minimax' && (
+      (accountId && a.id === accountId)
+      || (uid && a.uid && String(a.uid) === String(uid))
+    ));
+    if (!cur) return null;
+    if (!cur.uid && uid) cur.uid = String(uid);
+    cur.meta = { ...(cur.meta || {}), minimaxClientAuth: clientAuth };
+    cur.updatedAt = new Date().toISOString();
+    return cur;
+  });
+}
+
+/**
  * token 刷新后的回写上下文（传给 productImpl(...).checkin / quota 的 ctx）：
  * 新 token 立即写回账号库；若该账号正是 WorkBuddy 客户端当前登录的账号，同步写回客户端会话文件，
  * 避免客户端手里被轮换掉的旧 refreshToken 失效导致掉线。
@@ -170,19 +217,6 @@ export function refreshContext(account, log) {
         cur.updatedAt = new Date().toISOString();
       });
       log?.('token 已刷新');
-      // CodeBuddy CN IDE 与 WorkBuddy 客户端是两套登录存储：IDE 那份要单独回写，
-      // 否则 IDE 手里的 refreshToken 会被轮换作废。IDE 运行中不写（SQLite 被占用 + 退出回写会覆盖）。
-      if (account.provider === 'codebuddy') {
-        const { currentCodebuddyIdeUid, writeCodebuddyIdeSession, codebuddyIdeRunning } = await import('./codebuddyIde.js');
-        try {
-          if (codebuddyIdeRunning()) {
-            log?.('CodeBuddy CN IDE 正在运行，跳过 token 回写（重启 IDE 后会自动刷新）');
-          } else if (account.uid && await currentCodebuddyIdeUid() === account.uid) {
-            await writeCodebuddyIdeSession(account);
-            log?.('已同步新 token 到 CodeBuddy CN IDE');
-          }
-        } catch (e) { log?.('同步到 CodeBuddy CN IDE 失败：' + e.message); }
-      }
       // VS Code 版同理，但 VS Code 常驻：运行中写入会被插件内存态覆盖，
       // 只能等用户重载窗口后由插件自己刷新，故运行中一律跳过
       if (account.provider === 'codebuddy-vsc') {

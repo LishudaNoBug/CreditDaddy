@@ -28,6 +28,14 @@ const PAY_STATUS_URL = `${TRAE_API}/trae/api/v2/pay/ide_user_pay_status`;
 /** 签到应得额度兜底：claim 有时只返回 { code:0 } 不带 credits 字段（status 预告值也拿不到时用） */
 const TRAE_DEFAULT_DAILY_CREDITS = 100;
 
+/**
+ * 9095「当前设备今日已经签到」的可读说明。
+ * 服务端按 **设备号** 限每日一领：同一台电脑导入多个 Trae 账号时，本机当天的名额被首账号
+ * 用掉后，其余账号的 claim 必吃 9095（它们的 status 却仍显示未签）。
+ * 归 limited（面板「本机已领」）而不是 failed——这不是故障，重试也不会有结果。
+ */
+const TRAE_DEVICE_CLAIMED_MSG = '本机设备今日的 Trae 签到额度已被其他账号领取（每台设备每天限领一次）';
+
 /** 时间戳宽容转换：Trae 部分字段是秒、部分是毫秒 */
 const iso = (v) => {
   const n = Number(v);
@@ -149,20 +157,21 @@ async function post(url, account, body = {}, attempt = 0, storedDeviceId) {
     body: JSON.stringify(body),
     timeoutMs: FETCH_TIMEOUT_MS,
   });
-  if (res.status === 401) {
+  // 401 的响应正文同样是 { code: 1001, message }——先读正文再判状态码，服务端原话
+  // （serverMessage）随错误一起上抛，日志/排查不必再靠猜；对用户仍用同一句可执行文案
+  const parsed = await res.json().catch(() => null);
+  const serverMsg = typeof parsed?.message === 'string' ? parsed.message.trim() : '';
+  const code = Number(parsed?.code);
+  if (res.status === 401 || code === 1001) {
     const e = new Error('Trae 登录凭据已失效，请在 Trae 客户端重新登录后重新本机导入');
     e.auth = true;
+    e.authStatus = res.status;
+    e.authCode = Number.isFinite(code) ? code : null;
+    e.serverMessage = serverMsg || null;
     throw e;
   }
-  const parsed = await res.json().catch(() => null);
   if (!parsed || typeof parsed !== 'object') {
     throw new Error(`Trae 接口返回无法解析（HTTP ${res.status}）`);
-  }
-  const code = Number(parsed.code);
-  if (code === 1001) {
-    const e = new Error(String(parsed.message || 'Trae JWT 已被服务端吊销'));
-    e.auth = true;
-    throw e;
   }
   return { status: res.status, body: parsed, uid, code: Number.isFinite(code) ? code : null, message: String(parsed.message || '') };
 }
@@ -263,7 +272,13 @@ export async function checkinTrae(account, ctx = {}) {
     return { ...base, status: 'failed', message: e.message, uid };
   }
   if (r.code !== 0) {
-    // 服务端部分拒绝文案也长「已经签到」样（如「当前设备今日已经签到」）——归 already，
+    // 9095 必须排在「已经签到」文案判定之前：它的原文是「当前设备今日已经签到」，
+    // 会被下面的正则先吃掉并归成 already（徽标「今日已领」），但本机这笔额度其实是
+    // 被同机另一个号领走的——归 limited 才能如实显示「本机已领」+ 原因
+    if (r.code === 9095) {
+      return { ...base, status: 'limited', message: TRAE_DEVICE_CLAIMED_MSG, uid };
+    }
+    // 服务端部分拒绝文案也长「已经签到」样——归 already，
     // 面板显示「今日已领」而非「领取失败」；多账号同 IP / 同登录源被服务端风控合并时走这条
     if (/已经签到|已签到|already.*sign/i.test(String(r.message || ''))) {
       return { ...base, status: 'already', message: withCode(r.message || '今天已签到', r.code), uid };
@@ -307,6 +322,8 @@ async function claimWithRetry(ctx, attemptFn) {
 /** claim 响应 → 签到契约；「已经签到」文案归 already，9074 重试耗尽归 failed（不写 memo 可下轮重试） */
 function finalizeClaim(c, base, uid, fallbackCredits = 0) {
   if (c.code !== 0) {
+    // 同 status 分支：9095 的原文含「已经签到」，必须抢在正则前判定，否则会被误归 already
+    if (c.code === 9095) return { ...base, status: 'limited', message: TRAE_DEVICE_CLAIMED_MSG, uid };
     if (/已经签到|已签到|already.*sign/i.test(String(c.message || ''))) {
       return { ...base, status: 'already', message: withCode(c.message || '今天已签到', c.code), uid };
     }

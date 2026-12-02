@@ -301,7 +301,9 @@ async function runTickInner(opts) {
       } else if (outcome.status === 'no-activity') {
         logger.debug('CHECKIN', '{label}:{msg}', { label, msg: outcome.message || '当前无可领取的活动' });
       } else {
-        logger.warn('CHECKIN', '{label} 领取失败:{err}', { label, err: outcome.error || outcome.status });
+        // 失败原因优先取 error，其次 message（豆包/Trae 等产品把服务端原因放在 message 里，
+        // 旧代码只回落 status，日志就只剩「领取失败:failed」，真实 code 全靠复现去猜）
+        logger.warn('CHECKIN', '{label} 领取失败:{err}', { label, err: outcome.error || outcome.message || outcome.status });
       }
     } catch (err) {
       results.push({ accountId: account.id, account: label, provider: account.provider, status: 'failed', error: err?.message || String(err) });

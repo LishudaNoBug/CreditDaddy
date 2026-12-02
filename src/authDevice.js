@@ -22,13 +22,14 @@ import {
   LOGIN_URL, CN_LOGIN_URL,
   USERINFO_PATH, PROVIDER_LABEL,
 } from './constants.js';
-import { publicAccount } from './store.js';
-import { addAccount } from './accounts.js';
+import { publicAccount, loadAccounts } from './store.js';
+import { addAccount, attachMiniMaxClientAuth } from './accounts.js';
 import { logger } from './logger.js';
 import { t } from './i18n.js';
 import { startWorkbuddyLogin, pollWorkbuddyLogin } from './workbuddyAuth.js';
 import { startZcodeLogin, pollZcodeLogin } from './zcodeAuth.js';
 import { startMiniMaxLogin, pollMiniMaxLogin } from './minimaxAuth.js';
+import { buildClientAuthFromOAuth } from './minimaxLocal.js';
 
 const FETCH_TIMEOUT_MS = 15000;
 const QODER_TTL_MS = 5 * 60 * 1000;   // Qoder 授权链接 5 分钟有效
@@ -132,9 +133,15 @@ const FLOWS = {
   'zcode-bigmodel': { start: startZcodeLogin, poll: pollZcodeLogin },
   'zcode-zai': { start: startZcodeLogin, poll: pollZcodeLogin },
   minimax: { start: startMiniMaxLogin, poll: pollMiniMaxLogin },
+  // MiniMax 方案 A 客户端切号专用凭据绑定（独立 loginEpoch，存入 meta.minimaxClientAuth，绝不覆盖后台签到链）
+  'minimax-client': { start: startMiniMaxLogin, poll: pollMiniMaxLogin },
 };
 export const LOGIN_KINDS = Object.keys(FLOWS);
-const KIND_LABEL = { 'zcode-bigmodel': 'ZCode（BigModel）', 'zcode-zai': 'ZCode（Z.ai）' };
+const KIND_LABEL = {
+  'zcode-bigmodel': 'ZCode（BigModel）',
+  'zcode-zai': 'ZCode（Z.ai）',
+  'minimax-client': 'MiniMax 客户端切号凭据',
+};
 const labelOf = (kind) => KIND_LABEL[kind] || PROVIDER_LABEL[kind] || kind;
 
 function gcSessions() {
@@ -143,7 +150,7 @@ function gcSessions() {
 }
 
 /** 创建一次登录会话，返回浏览器授权地址 */
-export async function startDeviceFlow(kind) {
+export async function startDeviceFlow(kind, opts = {}) {
   const flow = FLOWS[kind];
   if (!flow) throw new Error('不支持的登录类型：' + kind);
   gcSessions();
@@ -151,6 +158,7 @@ export async function startDeviceFlow(kind) {
   const sessionId = crypto.randomUUID();
   sessions.set(sessionId, {
     kind, data: r.data,
+    targetAccountId: opts?.targetAccountId ? String(opts.targetAccountId) : null,
     expiresAt: Date.now() + r.expiresInMs,
     intervalMs: r.intervalMs, nextPollAt: 0,
     done: false, busy: false,
@@ -195,6 +203,47 @@ export async function pollDeviceFlow(sessionId) {
     session.busy = false;
   }
   if (result.status === 'pending') return { status: 'pending' };
+
+  // MiniMax 方案 A：客户端切号专用凭据绑定（只写入 meta.minimaxClientAuth，绝不触碰后台签到链）
+  if (session.kind === 'minimax-client') {
+    const inp = result.input;
+    let clientAuth;
+    try {
+      const list = await loadAccounts();
+      const existingRecordKey = list.find((a) => a.provider === 'minimax' && a.meta?.minimaxClientAuth?.recordKey)?.meta?.minimaxClientAuth?.recordKey || null;
+      clientAuth = buildClientAuthFromOAuth({
+        token: inp.token,
+        refreshToken: inp.refreshToken,
+        expiresAt: inp.expiresAt,
+        recordKey: existingRecordKey,
+      });
+      let target = null;
+      if (session.targetAccountId) {
+        target = list.find((a) => a.provider === 'minimax' && a.id === session.targetAccountId) || null;
+        if (!target) {
+          sessions.delete(sessionId);
+          return { status: 'failed', error: '目标 MiniMax 账号已不存在' };
+        }
+        if (target.uid && inp.uid && String(target.uid) !== String(inp.uid)) {
+          sessions.delete(sessionId);
+          return { status: 'failed', error: '你刚刚扫码登录的账号与目标账号不一致（UID 不匹配），未绑定；请使用目标账号重新授权' };
+        }
+      } else if (inp.uid) {
+        target = list.find((a) => a.provider === 'minimax' && a.uid && String(a.uid) === String(inp.uid)) || null;
+      }
+      if (!target) {
+        sessions.delete(sessionId);
+        return { status: 'failed', error: '账号库中未找到对应的 MiniMax 账号，请先用「浏览器登录」添加该账号后再绑定客户端切号凭据' };
+      }
+      const updated = await attachMiniMaxClientAuth({ accountId: target.id, uid: inp.uid, clientAuth });
+      session.done = true;
+      logger.info('DEVICE', 'MiniMax 客户端切号专用凭据已绑定:{name}', { name: updated?.name || target.name || target.id });
+      return { status: 'ok', account: publicAccount(updated || target), already: true, clientAuthBound: true };
+    } catch (e) {
+      sessions.delete(sessionId);
+      return { status: 'failed', error: e.message };
+    }
+  }
 
   let added;
   try {

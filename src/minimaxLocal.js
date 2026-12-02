@@ -11,8 +11,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fetchMiniMaxProfile } from './minimaxClient.js';
+import { anyProcRunning } from './winProc.js';
 
 export function minimaxHome() {
   return process.env.MINIMAX_HOME || path.join(os.homedir(), '.minimax');
@@ -97,20 +99,48 @@ export function minimaxExePath() {
   return fs.existsSync(cand) ? cand : null;
 }
 
-const WIN_TASKLIST = () => {
-  try {
-    return execSync('tasklist /FI "IMAGENAME eq MiniMax Code.exe" /NH', { windowsHide: true, encoding: 'utf8' });
-  } catch {
-    return '';
-  }
-};
+let runningOverride = null;
+
+/** 测试钩子：控制 minimaxRunning() 返回值 */
+export function _setRunningForTests(running) {
+  runningOverride = running;
+}
 
 /**
  * MiniMax Code 客户端是否正在运行
  */
 export function minimaxRunning() {
-  if (process.platform !== 'win32') return false;
-  return /minimax code\.exe/i.test(WIN_TASKLIST());
+  if (runningOverride !== null) return runningOverride;
+  return anyProcRunning('MiniMax Code.exe');
+}
+
+/**
+ * 优雅关闭 MiniMax Code 客户端（先温和关窗，超时再强杀），避免内存态旧凭据退出回写覆盖 auth.json
+ */
+export function terminateMiniMax({ timeoutMs = 8000 } = {}) {
+  if (runningOverride !== null) {
+    const was = Boolean(runningOverride);
+    runningOverride = false;
+    return { closed: was, running: false };
+  }
+  if (process.platform !== 'win32') return { closed: false, supported: false, running: false };
+  if (!minimaxRunning()) return { closed: false, running: false };
+  const kill = (force) => {
+    try {
+      execFileSync('taskkill.exe', force ? ['/IM', 'MiniMax Code.exe', '/T', '/F'] : ['/IM', 'MiniMax Code.exe', '/T'],
+        { windowsHide: true, stdio: 'ignore', timeout: 15_000 });
+    } catch { /* 进程可能已退出 */ }
+  };
+  const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const deadline = Date.now() + timeoutMs;
+  kill(false);
+  while (Date.now() < deadline && minimaxRunning()) nap(250);
+  if (minimaxRunning()) {
+    kill(true);
+    const hard = Date.now() + 3000;
+    while (Date.now() < hard && minimaxRunning()) nap(250);
+  }
+  return { closed: !minimaxRunning(), running: minimaxRunning() };
 }
 
 /**
@@ -159,6 +189,9 @@ export async function liveToAccount() {
   if (uid) writeUidCache(recordKey, uid);
   const name = profile?.name || (uid ? `MiniMax_${String(uid).slice(-6)}` : 'MiniMax Code');
 
+  const capturedAt = new Date().toISOString();
+  const authState = readJson(minimaxAuthStatePath()) || null;
+
   return {
     provider: 'minimax',
     token: record.accessToken,
@@ -169,13 +202,17 @@ export async function liveToAccount() {
     email: profile?.email || null,
     source: 'local-app',
     meta: {
-      // 不写 authRecordKey：它是「这条账号绑定本机客户端凭据链」的开关，一旦挂上，
-      // 该账号刷新前就会去 auth.json 重读 refreshToken（可能会被别的账号的链顶掉）、
-      // 刷新后还会回写 auth.json。本机导入/浏览器登录混用时曾因此让两个账号共用同一条链
-      // 互相作废，故这里只留来源标记，链的绑定交给 alignMiniMaxFromLocal 按 uid 判断。
+      // 不写 authRecordKey：避免后台自动刷新触碰本机客户端链。
+      // 方案 A（双独立链）：本机客户端快照单独存在 minimaxClientAuth（仅供切号，后台绝不刷新）。
       clientId: record.clientId,
       scopes: record.scopes,
-      capturedAt: new Date().toISOString(),
+      capturedAt,
+      minimaxClientAuth: {
+        recordKey,
+        record: { ...record },
+        ...(authState ? { authState } : {}),
+        capturedAt,
+      },
     },
   };
 }
@@ -301,4 +338,231 @@ export function writeMiniMaxAuth(account) {
     try { fs.rmSync(tmp, { force: true }); } catch {}
     return false;
   }
+}
+
+// ── 方案 A：双独立链客户端快照与硬切换 ──
+
+function atomicWriteJson(file, data) {
+  const dir = path.dirname(file);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600, encoding: 'utf8' });
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    throw e;
+  }
+}
+
+const napAsync = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * 解析本机 MiniMax Code 的固定 recordKey（路径派生槽位键）。
+ * 优先顺序：当前 auth.json 活动键 → auth.json 任意键 → 目标快照键 → 兜底槽位键 → uid-cache 键。
+ */
+export function resolveLocalRecordKey(preferredKey = null, fallbackKey = null) {
+  const authData = readJson(minimaxAuthPath());
+  if (authData?.records && typeof authData.records === 'object') {
+    const active = Object.keys(authData.records).find((k) => authData.records[k]?.accessToken);
+    if (active) return active;
+    const any = Object.keys(authData.records)[0];
+    if (any) return any;
+  }
+  if (preferredKey) return preferredKey;
+  if (fallbackKey) return fallbackKey;
+  const cache = readUidCache();
+  const cachedKey = Object.keys(cache)[0];
+  return cachedKey || null;
+}
+
+/**
+ * 纯本地读取客户端当前 auth.json + auth-state.json 快照（不发任何网络请求，绝不刷新 token）。
+ */
+export function readLiveClientSnapshot() {
+  const authData = readJson(minimaxAuthPath());
+  if (!authData?.records) return null;
+  const recordKey = Object.keys(authData.records).find((k) => authData.records[k]?.accessToken);
+  if (!recordKey) return null;
+  const record = authData.records[recordKey];
+  if (!record?.accessToken) return null;
+  const authState = readJson(minimaxAuthStatePath()) || null;
+  const uid = record.subject || record.accountId || readUidCache()[recordKey] || null;
+  return {
+    recordKey,
+    record: { ...record },
+    ...(authState ? { authState } : {}),
+    uid: uid ? String(uid) : null,
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+/** 目标账号是否已持有独立的客户端切号快照（钥匙 2） */
+export function hasMiniMaxClientAuth(account) {
+  const rec = account?.meta?.minimaxClientAuth?.record;
+  return Boolean(rec?.accessToken && rec?.refreshToken);
+}
+
+/**
+ * 把一次独立浏览器设备码授权拿到的 OAuth 凭据封装成客户端专用快照（钥匙 2）。
+ */
+export function buildClientAuthFromOAuth({ token, refreshToken, expiresAt, recordKey = null } = {}) {
+  if (!token || !refreshToken) {
+    throw new Error('MiniMax 授权未返回完整凭据（缺少 access_token 或 refresh_token）');
+  }
+  const resolvedKey = recordKey || resolveLocalRecordKey();
+  const expMs = expiresAt ? Date.parse(expiresAt) : NaN;
+  const expiresAtMs = Number.isFinite(expMs) ? expMs : Date.now() + 3600 * 1000;
+  return {
+    ...(resolvedKey ? { recordKey: resolvedKey } : {}),
+    record: {
+      schemaVersion: 1,
+      accessToken: String(token),
+      refreshToken: String(refreshToken),
+      tokenType: 'Bearer',
+      clientId: 'mcode-public',
+      scopes: ['agent.default'],
+      audience: 'agent-backend',
+      expiresAtMs,
+      generation: 1,
+      loginEpoch: crypto.randomUUID(),
+    },
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * 方案 A 硬切换：把目标账号独立的客户端凭据快照（meta.minimaxClientAuth）写入 ~/.minimax。
+ *
+ * 铁律：
+ *  1. 绝不写入账号顶层的后台签到链（account.token / account.refreshToken），保证双链彻底隔离；
+ *  2. 客户端运行中拒绝写入（force=true 时先彻底关闭 MiniMax Code.exe，避免内存态旧凭据退出回写覆盖）；
+ *  3. 关闭客户端后再读取当前 auth.json 作为 previousSnapshot 返回给调用方归档，保住旧号最新轮换链；
+ *  4. 同步原子更新 auth.json + auth-state.json（generation 单调递增）+ uid-cache.json。
+ */
+export async function switchMiniMaxTo(targetAccount, { force = false, requireClient = true, fallbackRecordKey = null } = {}) {
+  if (!hasMiniMaxClientAuth(targetAccount)) {
+    const err = new Error(`账号「${targetAccount?.name || targetAccount?.uid || targetAccount?.id || ''}」尚未绑定客户端专用切号凭据，请先点击绑定一次（独立于后台签到链，不会互踢）`);
+    err.code = 'MINIMAX_NEED_CLIENT_AUTH';
+    throw err;
+  }
+
+  const authFile = minimaxAuthPath();
+  if (requireClient && !minimaxExePath() && !fs.existsSync(authFile)) {
+    const err = new Error('本机未安装 MiniMax Code 客户端，无法切换（切换是把登录写入客户端凭据，由客户端应用）');
+    err.minimaxNotInstalled = true;
+    err.code = 'MINIMAX_NOT_INSTALLED';
+    throw err;
+  }
+
+  const targetAuth = targetAccount.meta.minimaxClientAuth;
+  const targetRec = targetAuth.record;
+
+  // 若目标账号就是当前客户端登录账号，直接返回 alreadyActive
+  const curUid = currentMiniMaxUid();
+  const curSnapBefore = readLiveClientSnapshot();
+  const sameUid = Boolean(targetAccount.uid && curUid && String(targetAccount.uid) === String(curUid));
+  const sameEpoch = Boolean(targetRec.loginEpoch && curSnapBefore?.record?.loginEpoch && targetRec.loginEpoch === curSnapBefore.record.loginEpoch);
+  const sameToken = Boolean(curSnapBefore?.record?.accessToken && curSnapBefore.record.accessToken === targetRec.accessToken);
+  if (sameUid || sameEpoch || sameToken) {
+    return { switched: false, alreadyActive: true, closedClient: false, verified: true };
+  }
+
+  const recordKey = resolveLocalRecordKey(targetAuth.recordKey, fallbackRecordKey);
+  if (!recordKey) {
+    const err = new Error('本机 MiniMax Code 尚未初始化过登录槽位，请先在 MiniMax Code 客户端内登录任意账号一次后再使用一键切号');
+    err.code = 'MINIMAX_NO_SLOT';
+    throw err;
+  }
+
+  let closedClient = false;
+  if (minimaxRunning()) {
+    if (!force) {
+      const err = new Error('MiniMax Code 客户端正在运行，请先退出后再切换（或强制切换，切换后自动重新拉起客户端）');
+      err.minimaxRunning = true;
+      err.code = 'MINIMAX_RUNNING';
+      throw err;
+    }
+    const t = terminateMiniMax();
+    closedClient = t.closed === true;
+  }
+
+  // 客户端已退出后再读盘，确保拿到旧号最后一次落盘的最新 refreshToken 与 generation
+  const previousSnapshot = readLiveClientSnapshot();
+  const curAuthState = readJson(minimaxAuthStatePath()) || {};
+  const curGen = Math.max(
+    Number(previousSnapshot?.record?.generation) || 0,
+    Number(curAuthState?.generation) || 0,
+  );
+  const nextGen = Math.max(Number(targetRec.generation) || 1, curGen + 1);
+  const expiresAtMs = Number(targetRec.expiresAtMs) || (Date.now() + 3600 * 1000);
+
+  const nextRecord = {
+    schemaVersion: 1,
+    ...targetRec,
+    tokenType: targetRec.tokenType || 'Bearer',
+    clientId: targetRec.clientId || 'mcode-public',
+    scopes: Array.isArray(targetRec.scopes) && targetRec.scopes.length ? targetRec.scopes : ['agent.default'],
+    audience: targetRec.audience || 'agent-backend',
+    expiresAtMs,
+    generation: nextGen,
+    loginEpoch: targetRec.loginEpoch || crypto.randomUUID(),
+  };
+
+  const nextAuthJson = {
+    schemaVersion: 1,
+    records: {
+      [recordKey]: nextRecord,
+    },
+  };
+
+  const nextAuthState = {
+    ...curAuthState,
+    ...(targetAuth.authState || {}),
+    schemaVersion: 2,
+    status: 'authenticated',
+    storeKind: 'file',
+    clientId: nextRecord.clientId,
+    scopes: nextRecord.scopes,
+    audience: nextRecord.audience,
+    buildEnv: 'prod',
+    region: 'cn',
+    generation: nextGen,
+    expiresAtMs,
+  };
+
+  const writeBoth = () => {
+    atomicWriteJson(authFile, nextAuthJson);
+    atomicWriteJson(minimaxAuthStatePath(), nextAuthState);
+    if (targetAccount.uid) writeUidCache(recordKey, targetAccount.uid);
+  };
+
+  writeBoth();
+
+  // 刚强关过客户端时做一次短暂复核，防止残余子进程退出回写冲掉新凭据
+  let verified = readJson(authFile)?.records?.[recordKey]?.accessToken === nextRecord.accessToken;
+  if (closedClient) {
+    await napAsync(400);
+    verified = readJson(authFile)?.records?.[recordKey]?.accessToken === nextRecord.accessToken;
+    if (!verified) {
+      writeBoth();
+      await napAsync(400);
+      verified = readJson(authFile)?.records?.[recordKey]?.accessToken === nextRecord.accessToken;
+    }
+  }
+
+  return {
+    switched: true,
+    alreadyActive: false,
+    closedClient,
+    verified,
+    recordKey,
+    previousSnapshot,
+    updatedClientAuth: {
+      recordKey,
+      record: nextRecord,
+      authState: nextAuthState,
+      capturedAt: new Date().toISOString(),
+    },
+  };
 }

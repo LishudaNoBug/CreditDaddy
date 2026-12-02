@@ -623,6 +623,7 @@
     <button data-view="trae">Trae<span class="cnt" id="cnt-trae">0</span></button>
     <button data-view="minimax">MiniMax<span class="cnt" id="cnt-minimax">0</span></button>
     <button data-view="loomy">Loomy<span class="cnt" id="cnt-loomy">0</span></button>
+    <button data-view="doubao"><span data-i18n="豆包">豆包</span><span class="cnt" id="cnt-doubao">0</span></button>
     <button data-view="free"><span data-i18n="网页会话">网页会话</span><span class="cnt" id="cnt-free">0</span></button>
     <button data-view="tenrouter">10Router<span class="cnt" id="cnt-tenrouter">–</span></button>
   </nav>
@@ -674,6 +675,7 @@
           </span>
           <span id="t-actions" style="display:none">
             <button class="btn" id="tt-gw"></button>
+            <button class="btn" id="tt-cold-logout" style="display:none"></button>
             <button class="btn" id="tt-open" style="display:none"></button>
           </span>
           <span id="m-actions" style="display:none">
@@ -1130,7 +1132,7 @@ const I = {
 
 const $ = (id) => document.getElementById(id);
 const state = { accounts: [], quotas: {}, status: null, busy: {}, view: 'dash', region: '', addProduct: '', logTab: 'run', logLevel: 'all', locale: 'zh-CN' };
-const VIEWS = ['dash', 'qoder', 'workbuddy', 'codebuddy', 'zcode', 'mirasim', 'catpaw', 'trae', 'minimax', 'loomy', 'free', 'tenrouter'];
+const VIEWS = ['dash', 'qoder', 'workbuddy', 'codebuddy', 'zcode', 'mirasim', 'catpaw', 'trae', 'minimax', 'loomy', 'doubao', 'free', 'tenrouter'];
 // 10Router 集成：config 来自 /api/tenrouter，quotas 来自 /api/tenrouter/quotas
 const tr = { config: null, quotas: null, error: null, loading: false, syncing: false, accountsSyncing: false };
 const PRODUCTS = [
@@ -1143,6 +1145,7 @@ const PRODUCTS = [
   { id: 'trae', label: 'Trae' },
   { id: 'minimax', label: 'MiniMax' },
   { id: 'loomy', label: 'Loomy' },
+  { id: 'doubao', label: '豆包' },
 ];
 const prodLabel = (id) => T((PRODUCTS.find((x) => x.id === id) || { label: id }).label);
 
@@ -1157,6 +1160,7 @@ const COMPONENTS = [
   { id: 'trae', label: 'Trae' },
   { id: 'minimax', label: 'MiniMax' },
   { id: 'loomy', label: 'Loomy' },
+  { id: 'doubao', label: '豆包' },
   { id: 'free', label: '网页会话' },
   { id: 'tenrouter', label: '10Router' },
 ];
@@ -1300,9 +1304,10 @@ const PROV = {
   trae: { prod: 'trae', prodLabel: 'Trae', region: '', cls: '' },
   minimax: { prod: 'minimax', prodLabel: 'MiniMax', region: '', cls: '' },
   loomy: { prod: 'loomy', prodLabel: 'Loomy', region: '', cls: '' },
+  doubao: { prod: 'doubao', prodLabel: '豆包', region: '', cls: '' },
 };
-// 支持每日签到的产品（ZCode / mirasim / 妙手 额度靠套餐或滚动窗口发放，不做签到）
-const CHECKIN_PRODUCTS = new Set(['qoder', 'workbuddy', 'trae', 'minimax']);
+// 支持每日签到的产品（ZCode / mirasim / 妙手 额度靠套餐或滚动窗口发放；CodeBuddy 只做切号，都不做签到）
+const CHECKIN_PRODUCTS = new Set(['qoder', 'workbuddy', 'trae', 'minimax', 'doubao']);
 const CLIENT_LABEL = { qoder: 'Qoder', workbuddy: 'WorkBuddy', codebuddy: 'CodeBuddy', zcode: 'ZCode', mirasim: 'mirasim', catpaw: '妙手', trae: 'Trae', minimax: 'MiniMax', loomy: 'Loomy' };
 // 额度单位为 Credits/时长而非「积分」口径的产品（不计入剩余积分合计）
 const CREDIT_VIEWS = new Set(['zcode', 'mirasim', 'catpaw', 'loomy']);
@@ -1583,6 +1588,9 @@ function initTheme() {
   withIcon('donate-btn', I.heart);
   // 检查更新：桌面版走应用内更新；纯浏览器（无 updater 桥）也保留入口——点开给「去 Releases 手动下载」的承接。
   $('hm-update').onclick = () => { closeHmenu(); openUpdateModal(true); };
+  // 桌面壳以 NO_UPDATE 构建（关闭更新通道的本地自用版）时整项隐藏，避免误点后只看到「不支持」提示
+  const updBoot = window.creditdaddy && window.creditdaddy.update;
+  if (updBoot) updBoot.state().then((s) => { if (s && s.disabled) $('hm-update').style.display = 'none'; }).catch(() => {});
   $('hm-restart').onclick = async () => {
     closeHmenu();
     const ok = await uiConfirm(T('确定要重启 CreditDaddy 服务吗？正在进行的任务可能会中断。'), T('重启服务'), T('重启'));
@@ -1695,6 +1703,20 @@ function statusOf(a) {
     return { cls: '', text: '', msg: '' };
   }
   if (a.provider === 'workbuddy-intl') return { cls: '', text: '', msg: '' };   // 国际版无签到动作（活跃领取线已删），不显示徽标
+  if (a.product === 'doubao') {
+    // 豆包：签到状态直接读 quota 的「每日签到」档（remaining>0 ⇔ 今日已签）——
+    // todayDone 只有本机真跑过领取才会写，刚导入时会出现「今日已签」却「0/1」的自相矛盾；
+    // 额度还没读到时干脆不显示徽标，别用「未领取」误导
+    const q = state.quotas[a.id];
+    const part = q && !q.error && Array.isArray(q.parts) && q.parts[0] ? q.parts[0] : null;
+    if (!part) return { cls: '', text: '', msg: '' };
+    const r = a.lastResult;
+    const fresh = r && r.at && Date.now() - new Date(r.at).getTime() < 26 * 3600e3;
+    const signed = Number(part.remaining) > 0;
+    const amt = signed && r && r.status === 'checked-in' && fresh && r.amount ? ' +' + fmtNum(r.amount) : '';
+    return { cls: signed ? 'ok' : 'pending', text: T(signed ? '今日已签' : '今日未签') + amt,
+      msg: r && fresh && r.status === 'failed' ? r.message : '' };
+  }
   const byProd = (state.status && state.status.todayByProduct) || {};
   const today = byProd[a.product] || (state.status && state.status.today);
   const done = state.status && state.status.todayDone && state.status.todayDone[a.id] === today;
@@ -1723,6 +1745,25 @@ function expiryCell(a) {
       warn: msPlan < 3 * 86400e3,
       title: T('套餐有效期至 ') + fmtTime(q.planExpiresAt),
       isPlan: true,
+    };
+  }
+
+  if (q?.credentialMode === 'client') {
+    return { label: T('凭据有效 · 客户端续期'), warn: false, isAuto: true };
+  }
+  if (q?.errorCode === 'CODEBUDDY_AUTH_INVALID') {
+    return { label: T('凭据已失效 · 需重登'), warn: true, title: T(q.error), isAuto: true };
+  }
+
+  // 刷新令牌已被服务端作废时必须标红提醒，不能继续误导显示「凭据有效 · 自动续期」
+  const errText = String((q && q.error) || (a.lastResult && a.lastResult.message) || '');
+  const isRefreshDead = Boolean(a.refreshDead) || /凭据链已被服务端作废|invalid_grant/i.test(errText);
+  if (isRefreshDead) {
+    return {
+      label: T('凭据已失效 · 需重登'),
+      warn: true,
+      title: T('刷新令牌已被服务端作废，请点「添加账号 → 浏览器登录」重新授权恢复'),
+      isAuto: true,
     };
   }
 
@@ -1775,6 +1816,18 @@ function creditHtml(a) {
   if (!q) return T('<div class="credit-line"><span class="dim">读取积分中…</span></div><div class="bar"></div>');
   if (q.error) return '<div class="credit-line"><span class="dim" title="' + esc(T(q.error)) + '">' + T('积分读取失败：') + esc(q.error.slice(0, 40)) + '</span></div><div class="bar"></div>';
   if (q.empty) return T('<div class="credit-line"><span class="dim">无有效套餐（仅免费额度）</span></div><div class="bar"></div>');
+
+  // 豆包：额度是「累计获得」口径（活动发的额度逐笔入账，无总量上限），
+  // 每日签到那档 remaining>0 ⇔ 今日已签到（providers.doubao 的 quota 口径，实测 reward 200）。
+  // 「今日已签/未签」徽标统一由 statusOf 打在卡片抬头，这里只报额度，避免同一张卡两处重复
+  if (a.product === 'doubao') {
+    const part = Array.isArray(q.parts) && q.parts[0] ? q.parts[0] : null;
+    const partTxt = part
+      ? esc(T(part.name)) + ' ' + fmtNum(part.remaining) + '/' + fmtNum(part.total)
+      : '';
+    return T('<div class="credit-line"><span class="credit"><span class="lbl">累计</span><b>') + fmtNum(q.total) + T('</b>额度</span>')
+      + '<span class="credit dim">' + partTxt + '</span></div>';
+  }
 
   // 妙手：Credits 钱包余额 + 当前版本（体验版 / 专业版），无「总量」口径，不画水位条
   if (a.product === 'catpaw') {
@@ -1917,7 +1970,16 @@ function cardHtml(a) {
     + (a.product === 'loomy' ? T('<button class="icon-btn" data-act="invite" title="填写邀请码（绑定后 +5000 永久积分，每号仅一次）">') + I.gift + '</button>' : '')
     + (canCheckin && a.provider !== 'workbuddy-intl' ? '<button class="icon-btn' + (state.busy[a.id] ? ' busy' : '') + '" data-act="checkin" title="' + T('立即领取') + '">' + (state.busy[a.id] ? I.refresh : I.play) + '</button>' : '')
     + (a.qoderWebDead ? '<button class="icon-btn" data-act="webrenew" title="' + T('网页会话已失效——打开登录窗口重新授权，关闭窗口时自动补 cookie（API token 不受影响）') + '">' + I.swap + '</button>' : '')
-    + (a.canSwitch && !isCurrent && st.cls !== 'fail' ? T('<button class="icon-btn" data-act="switch" title="切换 ') + (CLIENT_LABEL[a.product] ? T(CLIENT_LABEL[a.product]) : prodLabel(a.product)) + T(' 客户端到此账号">') + I.swap + '</button>' : '')
+    + (a.canSwitch && !isCurrent && (a.product === 'minimax' || st.cls !== 'fail')
+      ? '<button class="icon-btn" data-act="switch"'
+        + (a.product === 'minimax' && !a.hasClientAuth ? ' style="opacity:.6"' : '')
+        + ' title="' + esc(a.product === 'minimax'
+          ? (a.hasClientAuth
+            ? T('切换 MiniMax 客户端到此账号（双独立链，不影响后台签到）')
+            : T('尚未绑定客户端专用切号凭据——点击授权一次即可一键切换（与后台签到独立不互踢）'))
+          : T('切换 ') + (CLIENT_LABEL[a.product] ? T(CLIENT_LABEL[a.product]) : prodLabel(a.product)) + T(' 客户端到此账号'))
+        + '">' + I.swap + '</button>'
+      : '')
     + T('<button class="icon-btn" data-act="quota" title="刷新积分">') + I.refresh + '</button>'
     + T('<button class="icon-btn del" data-act="del" title="删除（点两次确认）">') + I.trash + '</button>'
     + '</div></div>'
@@ -1933,6 +1995,12 @@ function cardHtml(a) {
 }
 
 const isDone = (a) => {
+  // 豆包同上：以「每日签到」档 remaining>0 判定今日已签，不依赖本机是否跑过领取
+  if (a.product === 'doubao') {
+    const q = state.quotas[a.id];
+    const part = q && !q.error && Array.isArray(q.parts) && q.parts[0] ? q.parts[0] : null;
+    return part ? Number(part.remaining) > 0 : false;
+  }
   if (!state.status || !state.status.todayDone) return false;
   const doneDay = state.status.todayDone[a.id];
   if (!doneDay) return false;
@@ -2000,10 +2068,17 @@ function isClientCurrent(a) {
   return false;
 }
 // 积分合计：只统计「积分」口径（ZCode / 妙手是 token 额度或 Credits 余额，单位不同，不相加）
-function creditSum(list) {
+// CodeBuddy 只用于切换账号：额度照常查询/展示（见 creditHtml、renderProd 的自身汇总），
+// 但它和 WorkBuddy 国内版是同一批账号（同一套 billing 与 codebuddy.cn 登录），两边相加等于
+// 重复计数，所以默认不计入任何合计；opts.ownProduct 仅供它自己产品页顶部按自身账号汇总。
+function creditSum(list, opts) {
+  const ownProduct = Boolean(opts && opts.ownProduct);
   let sum = 0, known = 0, loading = 0;
   for (const a of list) {
     if (CREDIT_VIEWS.has(a.product)) continue;
+    if (a.product === 'codebuddy' && !ownProduct) continue;
+    // 豆包额度是「累计获得」口径、量纲是「额度」而非积分，混进合计会虚高总览的「剩余积分」
+    if (a.product === 'doubao') continue;
     const q = state.quotas[a.id];
     if (!q) { loading++; continue; }
     if (q.error) continue;
@@ -2038,6 +2113,7 @@ const EMPTY_TIP = {
   trae: '还没有 Trae 账号。<br>点「添加账号 → 本机导入」可读取本机 Trae 客户端当前登录的账号（本地解密 storage.json 凭据，token 不出本机）。多个账号需先在 Trae 里分别登录并逐个导入。',
   minimax: '还没有 MiniMax 账号。<br>点「添加账号 → 本机导入」可读取本机 MiniMax Code 客户端当前登录的账号，或用浏览器登录 / 粘贴 Bearer Token 添加。',
   loomy: '还没有 Loomy 账号。<br>点「添加账号 → 本机导入」可读取本机 Loomy 客户端当前登录的账号（Token 有效期约 14 天，免客户端运行），支持多账号保存切换，并可一键同步给 10Router 网关。',
+  doubao: '还没有豆包账号。<br>点「添加账号 → 本机导入」可读取本机豆包客户端当前登录的会话（读的是客户端本地 Cookie 库，不联网、token 不出本机）。每日签到 +200 额度，随「全部领取」一起跑。',
 };
 
 function renderProd() {
@@ -2059,13 +2135,20 @@ function renderProd() {
     if (!$('s-done')) $('s-done-wrap').innerHTML = T('<div class="stat"><span>今日已领</span><strong id="s-done"></strong></div><div class="divider"></div>');
     $('s-done').textContent = acc.filter(isDone).length + ' / ' + acc.length;
   }
-  const c = creditSum(acc);
-  $('s-credits-label').textContent = CREDIT_VIEWS.has(prod) ? T('有效套餐') : T('剩余积分');
-  $('s-credits').textContent = CREDIT_VIEWS.has(prod)
-    ? acc.filter((a) => { const q = state.quotas[a.id]; return q && !q.error && !q.empty; }).length + ' / ' + acc.length
-    : c.loading ? '…' : (c.known ? fmtNum(c.sum) : '-');
+  const c = creditSum(acc, { ownProduct: prod === 'codebuddy' });
+  $('s-credits-label').textContent = prod === 'doubao' ? T('累计额度')
+    : CREDIT_VIEWS.has(prod) ? T('有效套餐') : T('剩余积分');
+  $('s-credits').textContent = prod === 'doubao'
+    ? (() => {
+      let sum = 0, known = 0;
+      for (const a of acc) { const q = state.quotas[a.id]; if (!q || q.error) continue; known++; sum += Number(q.total) || 0; }
+      return known ? fmtNum(sum) : '-';
+    })()
+    : CREDIT_VIEWS.has(prod)
+      ? acc.filter((a) => { const q = state.quotas[a.id]; return q && !q.error && !q.empty; }).length + ' / ' + acc.length
+      : c.loading ? '…' : (c.known ? fmtNum(c.sum) : '-');
   // Trae / MiniMax / CodeBuddy 只有国内版，不显示区域切换
-  const hasRegions = !CREDIT_VIEWS.has(prod) && prod !== 'trae' && prod !== 'minimax' && prod !== 'codebuddy';
+  const hasRegions = !CREDIT_VIEWS.has(prod) && prod !== 'trae' && prod !== 'minimax' && prod !== 'codebuddy' && prod !== 'doubao';
   $('region').style.display = hasRegions ? '' : 'none';
   $('region-div').style.display = hasRegions ? '' : 'none';
   document.querySelectorAll('#region button').forEach((x) => x.classList.toggle('active', x.dataset.r === state.region));
@@ -2098,6 +2181,12 @@ function renderProd() {
     $('tt-gw').innerHTML = dot(gwOn) + T('接口') + (gwOn && state.tGatewayLan === true ? T('·局域网') : '');
     $('tt-gw').title = T('Trae 本地接口：开关、局域网开放与 IP 白名单');
     const tc = (state.status && state.status.traeClient) || {};
+    const canColdLogout = Boolean(tc.exists || tc.installed || tc.signedIn);
+    $('tt-cold-logout').style.display = canColdLogout ? '' : 'none';
+    if (canColdLogout) {
+      $('tt-cold-logout').textContent = T('冷登出换号');
+      $('tt-cold-logout').title = T('先备份当前号快照，再只清空本机登录态（不调 Trae 客户端的退出登录接口），用于登录新号时避免服务端吊销旧号');
+    }
     const canOpen = tc.installed && window.creditdaddy && typeof window.creditdaddy.openTraeClient === 'function';
     $('tt-open').style.display = canOpen ? '' : 'none';
     if (canOpen) {
@@ -2148,7 +2237,8 @@ function renderDash() {
   const done = signable.filter(isDone).length;
   const failed = signable.filter((a) => statusOf(a).cls === 'fail').length;
   const credit = creditSum(state.accounts.filter((a) => a.product !== 'zcode'));
-  const byProd = orderedVisibleComps().filter((id) => id !== 'tenrouter').map((id) => prodLabel(id) + ' ' + ofProduct(id).length).join(' · ');
+  // 免费额度池不是产品（prodLabel 查不到会漏出原始 id 'free'），总览副标题里跳过
+  const byProd = orderedVisibleComps().filter((id) => id !== 'tenrouter' && id !== 'free').map((id) => prodLabel(id) + ' ' + ofProduct(id).length).join(' · ');
   const creditByProd = ['qoder', 'workbuddy', 'minimax'].filter(compVisible).map((id) => { const c = creditSum(ofProduct(id)); return prodLabel(id) + ' ' + (c.known ? fmtNum(c.sum) : '-'); }).join(' · ');
   // 今日进度：国际版 WorkBuddy 无签到动作（活跃领取线已删），signable 天然只剩可领取账号
   $('kpis').innerHTML =
@@ -2170,6 +2260,20 @@ function renderDash() {
     let rows = '';
     if (!list.length) {
       rows = '<span class="lbl">' + T('账号') + '</span><span class="val dim">' + T('还没有,点击进入添加') + '</span>';
+    } else if (p.id === 'doubao') {
+      // 豆包：额度是「累计获得」口径（活动逐笔入账，无总量口径），量纲也不是「积分」——
+      // 所以这里报累计额度，不计入总览的「剩余积分」合计（见 creditSum 的同类跳过）
+      const d = list.filter(isDone).length;   // 本卡的「今日领取」计数（下面的分支各有自己的 d）
+      let sum = 0, known = 0;
+      for (const a of list) {
+        const q = state.quotas[a.id];
+        if (!q || q.error) continue;
+        known++;
+        sum += Number(q.total) || 0;
+      }
+      rows = T('<span class="lbl">今日领取</span><span class="val">') + d + ' / ' + list.length + '</span>'
+        + '<span style="grid-column:1 / -1">' + meter(d, list.length) + '</span>'
+        + T('<span class="lbl">累计额度</span><span class="val">') + (known ? fmtNum(sum) : '-') + '</span>';
     } else if (CHECKIN_PRODUCTS.has(p.id)) {
       const d = list.filter(isDone).length;
       const c = creditSum(list);
@@ -2211,6 +2315,12 @@ function renderDash() {
         sum += Number(q.remaining) || 0;
       }
       rows = T('<span class="lbl">积分合计</span><span class="val">') + (known ? fmtNum(sum) : '-') + '</span>'
+        + T('<span class="lbl">有效套餐</span><span class="val">') + planned + ' / ' + list.length + '</span>';
+    } else if (p.id === 'codebuddy') {
+      // CodeBuddy 只用于切换账号：不参与签到，也不计入总览的「剩余积分」合计
+      // （额度照常查询/展示，只是不进任何合计，见 creditSum）
+      const planned = list.filter((a) => { const q = state.quotas[a.id]; return q && !q.error && !q.empty; }).length;
+      rows = T('<span class="lbl">用途</span><span class="val dim">仅切换账号（不签到）</span>')
         + T('<span class="lbl">有效套餐</span><span class="val">') + planned + ' / ' + list.length + '</span>';
     } else {
       const planned = list.filter((a) => { const q = state.quotas[a.id]; return q && !q.error && !q.empty; }).length;
@@ -2322,10 +2432,16 @@ function renderStatus() {
       + loomyClientChip(s);
   } else if (state.view === 'minimax') {
     n.style.display = '';
-    n.innerHTML = T('<div class="z-row"><span class="z-label">每日签到</span><span class="z-text">每日签到领 800~2000 积分 + 400 连签加成。支持自动检测本机 MiniMax Code 凭据与 Bearer Token 导入，自带标准 Anthropic 本地网关。</span></div>');
+    n.innerHTML = T('<div class="z-row"><span class="z-label">每日签到</span><span class="z-text">每日签到领 800~2000 积分 + 400 连签加成。推荐用「浏览器登录」获取独立后台链，避免与客户端互抢刷新令牌导致过期。</span></div>')
+      + T('<div class="z-row"><span class="z-label">账号切换</span><span class="z-text">采用双独立链切号（后台签到链与客户端切号链完全隔离）。首次切换需为目标账号绑定一次客户端专用凭据，切号时自动归档当前号并重开客户端。</span></div>');
   } else if (state.view === 'trae') {
     n.style.display = '';
-    n.innerHTML = T('<div class="z-row"><span class="z-label">每日签到</span><span class="z-text">每日签到领约 150 通用积分（7 天有效，多资源包自动归并）。凭据由本机 Trae 客户端解密导入，支持多账号快照一键切换。</span></div>');
+    // 下面两条是服务端的硬限制（实测钉死），不常驻写在页面上，用户过几天必忘：
+    //   1) 领取按设备号限每日一次——同机多号的第二个号永远领不到（实测 9095/9074）
+    //   2) 换号登录会让旧号的服务端会话作废——快照切回去服务端也不认，必须重新登录
+    n.innerHTML = T('<div class="z-row"><span class="z-label">每日签到</span><span class="z-text">每日签到领约 150 通用积分（7 天有效，多资源包自动归并）。凭据由本机 Trae 客户端解密导入，支持多账号快照一键切换。</span></div>')
+      + T('<div class="z-row"><span class="z-label">设备限领</span><span class="z-text">每台设备每天只能领一次（服务端按设备号限领）：同一台电脑导入多个 Trae 账号时，只有登录该设备的那一个号能领，其余号会显示「本机已领」或领取失败。</span></div>')
+      + T('<div class="z-row"><span class="z-label">切号提醒</span><span class="z-text">不要在 Trae 客户端内点「退出登录」（会通知服务端 ClearRefreshToken 立即吊销旧号）。要登录新号请先点上方「冷登出换号」只清本机登录态，重开 Trae 登录新号后再「本机导入」；若旧号已在服务端失效，需重新登录后再导入。</span></div>');
   } else if (state.view === 'catpaw') {
     n.style.display = '';
     n.innerHTML = T('妙手（美团 CatPaw）按套餐发放 Credits（体验版 / 专业版…），没有每日签到。凭据由妙手客户端登录管理：读取额度用本机解密出的登录 token 直连桌面网关，token 失效时到妙手客户端重新登录后再「本机导入」即可。')
@@ -2487,6 +2603,35 @@ document.addEventListener('click', async (e) => {
       if (r && r.ok) toast(T('已启动 Trae 客户端'));
       else toast((r && r.error) || T('无法打开 Trae 客户端'), false);
     } catch (err) { toast(String(err && err.message || err), false); }
+    return;
+  }
+  if (e.target.closest('#tt-cold-logout')) {
+    const tip = T('将执行 Trae 本地冷登出（不会调用 Trae 服务端退出接口）：\n1. 自动备份当前登录账号及快照到 CreditDaddy（不丢号）；\n2. 仅清空本机登录态与会话缓存，保留你的工程与插件配置；\n3. 重新打开 Trae 登录新号后，再回这里点「添加账号 → 本机导入」。');
+    if (!(await uiConfirm(tip, T('Trae 冷登出换号'), T('继续冷登出')))) return;
+    const doColdLogout = (force) => api('/api/trae/cold-logout', { json: { force } });
+    try {
+      let r;
+      try { r = await doColdLogout(false); }
+      catch (err) {
+        if (err.code !== 'TRAE_RUNNING') throw err;
+        if (!(await uiConfirm(err.message + T('\n\n是否关闭运行中的 Trae 并继续本地冷登出？完成后会自动重新打开 Trae。'), T('Trae 正在运行'), T('关闭并冷登出')))) return;
+        r = await doColdLogout(true);
+      }
+      const prev = r && (r.prevName || r.prevUid);
+      toast(prev
+        ? T('已备份「{name}」并清空 Trae 本机登录态，重新打开 Trae 登录新号即可', { name: prev })
+        : T('已清空 Trae 本机登录态，重新打开 Trae 登录新号即可'));
+      await loadStatus(); await loadAccounts();
+      if (window.creditdaddy && typeof window.creditdaddy.openTraeClient === 'function') {
+        setTimeout(async () => {
+          try {
+            const re = await window.creditdaddy.openTraeClient();
+            if (re && re.ok) toast(T('已重新启动 Trae 客户端'));
+            else toast((re && re.error) || T('请手动打开 Trae 客户端登录新号'), false);
+          } catch (err) {}
+        }, 800);
+      }
+    } catch (err) { toast(T('冷登出失败：') + String(err && err.message || err), false); }
     return;
   }
   if (e.target.closest('#tt-gw')) {
@@ -2914,15 +3059,40 @@ function renderFreePool() {
       + ' <button class="btn" id="free-show-all" style="padding:2px 10px;font-size:12px">' + T('全部显示') + '</button></div>'
     : '')
   + visibleSites.map((site) => {
-    // entryOnly 站点（豆包）：纯快捷入口卡——只出「打开」按钮与说明，无捕获/账号
+    // entryOnly 站点（豆包）：快捷入口卡——「打开豆包」+ 已导入账号的签到状态
+    // 账号来源是本机客户端会话（登录弹窗「本机导入」），签到既能走本卡一键，
+    // 也随仪表盘「全部领取」一起跑（providers 里 doubao 已挂 checkin）
     if (site.entryOnly === true) {
       const openBtn = canCapture
         ? '<button class="btn primary" data-open-doubao="1">' + I.play + T('打开豆包') + '</button>'
         : T('<button class="btn" disabled title="需要桌面版 CreditDaddy">打开豆包</button>');
+      const rows2 = site.accounts || [];
+      const accRows = rows2.length
+        ? '<div style="border-top:1px dashed var(--border-subtle);padding-top:10px;display:grid;gap:8px">'
+          + rows2.map((acc) => {
+            const q = state.quotas[acc.id] || {};
+            const total = Number.isFinite(Number(q.total)) ? Number(q.total).toLocaleString() : '—';
+            // 每日签到那一档的 remaining>0 ⇔ 今日已签（providers.doubao 的 quota 口径）
+            const part = Array.isArray(q.parts) && q.parts[0] ? q.parts[0] : null;
+            const signed = part ? Number(part.remaining) > 0 : null;
+            const today = signed === true ? T('今日已签') : signed === false ? T('今日未签') : '—';
+            return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--hover);border:1px solid var(--border-subtle)">'
+              + '<div style="min-width:0;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap">'
+              + '<span style="font-weight:600;font-size:13px">' + esc(acc.name) + '</span>'
+              + '<span class="dim" style="font-size:11.5px">' + T('累计 {n}', { n: total }) + '</span>'
+              + '</div>'
+              + '<div style="display:flex;align-items:center;gap:8px;flex:none">'
+              + '<span class="pill ' + (signed === true ? 'ok' : 'limited') + '">' + today + '</span>'
+              + '<button class="btn" data-checkin-acc="' + esc(acc.id) + '">' + T('签到') + '</button>'
+              + '<button class="icon-btn del" data-act="del" data-id="' + esc(acc.id) + '" title="' + T('删除此账号') + '">' + I.trash + '</button>'
+              + '</div></div>';
+          }).join('') + '</div>'
+        : '';
       return '<div class="card" style="display:flex;flex-direction:column;justify-content:flex-start;gap:8px;padding:14px 16px;background:var(--surface);border:1px solid var(--border-subtle);border-radius:14px;box-shadow:var(--shadow)">'
         + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">'
         + '<span style="font-size:14px;font-weight:700">' + esc(site.label || site.name) + '</span>' + openBtn + '</div>'
         + (site.hint ? '<div class="hint" style="margin:2px 0 0">' + esc(T(site.hint)) + '</div>' : '')
+        + accRows
         + '</div>';
     }
     const rows = site.accounts || [];
@@ -3214,6 +3384,9 @@ $('view-free')?.addEventListener('click', (e) => {
       .then((yes) => { if (yes) cookieSiteClearSession(sid); });
     return;
   }
+  // 豆包卡：单账号签到（与仪表盘「全部领取」同一条 daemon 链路）
+  const ck = e.target.closest && e.target.closest('[data-checkin-acc]');
+  if (ck) { checkinOne(ck.dataset.checkinAcc); return; }
   const delBtn = e.target.closest && e.target.closest('[data-act="del"]');
   if (delBtn) {
     onCardClick({ target: delBtn, preventDefault: () => {} });
@@ -3639,7 +3812,7 @@ async function loadQuotas(ids, opts) {
       try { quota = (await api('/api/accounts/' + encodeURIComponent(id) + '/quota' + (live ? '?live=1' : ''))).quota; }
       catch (e) { err = e; }
       if (run !== quotaRun) continue;   // 已被新一轮取代：丢弃本条，不写不渲染
-      if (err) state.quotas[id] = { error: err.message };
+      if (err) state.quotas[id] = { error: err.message, errorCode: err.code };
       else state.quotas[id] = quota;
       render();
     }
@@ -3803,6 +3976,21 @@ async function onCardClick(e) {
       toast(T('本机未安装 CodeBuddy CN IDE，无法切换：切换是把登录写入 IDE 凭据，由 IDE 应用。请先安装 IDE 并登录，再「本机导入」。'), false);
       return;
     }
+    if (a && a.product === 'minimax' && state.status && state.status.minimaxClient && state.status.minimaxClient.installed === false) {
+      toast(T('本机未安装 MiniMax Code 客户端，无法切换：切换是把登录写入客户端凭据，由客户端应用。'), false);
+      return;
+    }
+    // MiniMax 方案 A 双独立链：若目标账号尚未绑定客户端专用切号凭据（钥匙 2），直接引导授权一次
+    if (a && a.product === 'minimax' && !a.hasClientAuth) {
+      if (await uiConfirm(
+        T('「{name}」尚未绑定客户端专用切号凭据。\n\n为避免与后台签到互相作废，需要额外通过浏览器登录授权一次，生成客户端专用的独立凭据（仅首次需要，之后即可一键切换）。\n\n现在发起授权吗？', { name: a.name || a.uid || id }),
+        T('绑定客户端切号凭据'),
+        T('发起授权')
+      )) {
+        bindMiniMaxClientAuth(a);
+      }
+      return;
+    }
 
     const client = (CLIENT_LABEL[a && a.product] ? T(CLIENT_LABEL[a && a.product]) : '') || (a && prodLabel(a.product)) || T('客户端');
     const tip = a && a.product === 'zcode'
@@ -3817,6 +4005,8 @@ async function onCardClick(e) {
             ? T('\n会一次切换两个客户端：CodeBuddy CN IDE（会自动关闭，重新打开即为新账号）与 VS Code 里的 CodeBuddy 插件（不关闭 VS Code，但需完全退出并重新打开 VS Code 才生效，重载窗口不够）。当前登录会先保存到 CreditDaddy，不会丢号。')
             : a && a.product === 'trae'
             ? T('\n需先退出 Trae；切换后重新打开 Trae 即为新账号。当前登录会先自动快照保存到 CreditDaddy，不会丢号。')
+            : a && a.product === 'minimax'
+            ? T('\n需先退出 MiniMax Code；切换后自动重新打开即为新账号。当前客户端登录会自动归档保存，且与后台签到链独立，不会互相作废。')
             : a && a.product === 'qoder'
               ? T('\n需先退出 Qoder；切换后重新打开 Qoder 即为新账号。运行中的 Qoder 退出时会把旧登录写回去，可选「关闭并强制切换」代为关进程。')
               : T('\n客户端会自动应用新会话；当前登录账号的最新 token 会先保存到 CreditDaddy。');
@@ -3826,9 +4016,15 @@ async function onCardClick(e) {
       let r;
       try { r = await doSwitch(false); }
       catch (err) {
+        if (err.code === 'MINIMAX_NEED_CLIENT_AUTH' && a) {
+          if (await uiConfirm(err.message + T('\n\n现在发起浏览器授权绑定客户端专用切号凭据吗？'), T('绑定客户端切号凭据'), T('发起授权'))) {
+            bindMiniMaxClientAuth(a);
+          }
+          return;
+        }
         // LOOMY_RUNNING 是死码：Loomy 走硬切换（总是先关再写），不会再回 409；
         // LOOMY_NOT_INSTALLED 不在列——未装客户端时直接 toast 报错，不该诱导强制切换
-        if (err.code !== 'ZCODE_RUNNING' && err.code !== 'MIRASIM_RUNNING' && err.code !== 'CATPAW_RUNNING' && err.code !== 'TRAE_RUNNING' && err.code !== 'QODER_RUNNING') throw err;
+        if (err.code !== 'ZCODE_RUNNING' && err.code !== 'MIRASIM_RUNNING' && err.code !== 'CATPAW_RUNNING' && err.code !== 'TRAE_RUNNING' && err.code !== 'QODER_RUNNING' && err.code !== 'MINIMAX_RUNNING') throw err;
         if (!(await uiConfirm(err.message + T('\n\n仍要强制切换吗？强制切换会先关闭客户端再写入登录，重新打开客户端即为新账号。'), client + T(' 正在运行'), T('关闭并强制切换')))) return;
         r = await doSwitch(true);
       }
@@ -3879,6 +4075,15 @@ async function onCardClick(e) {
             const re = await window.creditdaddy.openTraeClient();
             if (re && re.ok) toast(T('已重新启动 Trae 客户端'));
             else toast((re && re.error) || T('无法打开 Trae 客户端（桌面版才能自动拉起）'), false);
+          } catch (e) {}
+        }, 800);
+      }
+      if (a && a.product === 'minimax' && r && !r.alreadyActive && window.creditdaddy && typeof window.creditdaddy.openMiniMaxClient === 'function') {
+        setTimeout(async () => {
+          try {
+            const re = await window.creditdaddy.openMiniMaxClient();
+            if (re && re.ok) toast(T('已重新启动 MiniMax Code 客户端'));
+            else toast((re && re.error) || T('无法打开 MiniMax Code 客户端（桌面版才能自动拉起）'), false);
           } catch (e) {}
         }, 800);
       }
@@ -4447,7 +4652,10 @@ document.addEventListener('keydown', (e) => {
   if (pop && pop.classList.contains('show')) { pop.classList.remove('show'); return; }   // ESC 先收下拉
   document.querySelectorAll('.mask.show, .setpop.show').forEach((m) => closeModal(m.id));
 });
-document.querySelectorAll('#m-add .tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+document.querySelectorAll('#m-add .tab').forEach((t) => t.addEventListener('click', () => {
+  switchTab(t.dataset.tab);
+  if (t.dataset.tab === 'local') localScan();
+}));
 function switchTab(name) {
   document.querySelectorAll('#m-add .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('#m-add .pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === name));
@@ -4463,8 +4671,9 @@ const LOCAL_HINT = {
   mirasim: '读取本机 mirasim 客户端当前登录的账号（本地解密 ~/.mirasim/setting.json），token 不出本机。',
   catpaw: '读取本机妙手（美团 CatPaw）客户端当前登录的账号（本地解密 %APPDATA%\\catpaw-moon\\catx-credential.json），token 不出本机。',
   trae: '读取本机 Trae 客户端当前登录的账号（本地解密 <客户端数据目录>\\User\\globalStorage\\storage.json 的 tc 信封），token 不出本机。',
-  minimax: '读取本机 MiniMax Code 客户端当前登录的账号（~/.minimax/auth/.../auth.json），token 不出本机。',
+  minimax: '读取本机 MiniMax Code 客户端当前登录的账号并捕获客户端切号快照（~/.minimax/auth/.../auth.json）。若账号尚未用「浏览器登录」添加，推荐优先使用「浏览器登录」获取独立后台凭据链，避免与客户端互抢刷新令牌。',
   loomy: '读取本机 Loomy 客户端当前登录的账号（自动读取 Windows 本机 Public\\Loomy 用户凭据），Session 有效期约 14 天，支持一键同步至 10Router。',
+  doubao: '读取本机豆包客户端当前登录的会话（可直接解客户端本地 Cookie 库，客户端开着也能读；某个 profile 被占用时会提示退出客户端）。凭据不出本机。',
 };
 function openAdd(product) {
   state.addProduct = product || '';
@@ -4502,18 +4711,21 @@ function openAdd(product) {
   if (firstDev) $('dev-provider').value = firstDev;
   $('dev-hint').textContent = (hasIncognito() ? T('在内置隐私窗口里登录（不带出系统浏览器已登录的账号），') : T('在浏览器里登录并授权，'))
     + T('完成后账号自动添加。')
-    + (product === 'qoder' ? '' : T('WorkBuddy / ZCode 用浏览器登录的账号同样可以一键切换客户端。'))
+    + (product === 'minimax'
+      ? T(' MiniMax 浏览器登录会获取独立于本机客户端的凭据链，避免互相刷新作废。')
+      : (product === 'qoder' ? '' : T('WorkBuddy / ZCode 用浏览器登录的账号同样可以一键切换客户端。')))
     + (product === 'codebuddy' ? T(' CodeBuddy 用浏览器登录的手机号可直接作为切换目标（IDE 与 VS Code 插件一起切换，无需先在客户端里登录）。') : '');
   openModal('m-add');
-  switchTab(isLoomy ? 'sms' : 'local');
-  if (!isLoomy) localScan();
+  const defaultTab = isLoomy ? 'sms' : product === 'minimax' ? 'device' : 'local';
+  switchTab(defaultTab);
+  if (defaultTab === 'local') localScan();
 }
 
 // 本机导入
 async function localScan() {
   const box = $('scan-result');
   $('scan-status').textContent = T('扫描中（最多约 10 秒）…');
-  box.innerHTML = T('<div class="hint">正在读取本机客户端凭据（Qoder / WorkBuddy / CodeBuddy（IDE 与 VS Code 插件）/ ZCode / mirasim / 妙手 / Trae / MiniMax）…</div>');
+  box.innerHTML = T('<div class="hint">正在读取本机客户端凭据（Qoder / WorkBuddy / CodeBuddy（IDE 与 VS Code 插件）/ ZCode / mirasim / 妙手 / Trae / MiniMax / 豆包）…</div>');
   try {
     const r = await api('/api/local/scan', { method: 'POST' });
     $('scan-status').textContent = '';
@@ -4535,9 +4747,9 @@ async function localScan() {
       html += T('<div class="hint" style="color:var(--err)">读取失败：') + esc(e.file) + T('：') + esc(e.error) + '</div>';
     }
     if (!cands.length) {
-      const where = state.addProduct ? prodLabel(state.addProduct) : T('Qoder / WorkBuddy / ZCode / mirasim / 妙手 / Trae / MiniMax');
+      const where = state.addProduct ? prodLabel(state.addProduct) : T('Qoder / WorkBuddy / ZCode / mirasim / 妙手 / Trae / MiniMax / 豆包');
       const alt = state.addProduct === 'zcode' || state.addProduct === 'mirasim' || state.addProduct === 'catpaw' || state.addProduct === 'trae' ? '' : T('，或改用「浏览器登录」「粘贴 Token」');
-      html += T('<div class="hint">未发现已登录的 ') + where + T(' 账号。请先在客户端登录') + alt + T('。<br>已检查：Qoder / Qoder CN 客户端数据目录、WorkBuddy 凭据目录、ZCode 数据目录、mirasim 数据目录、妙手凭据目录、Trae 数据目录、MiniMax 数据目录')
+      html += T('<div class="hint">未发现已登录的 ') + where + T(' 账号。请先在客户端登录') + alt + T('。<br>已检查：Qoder / Qoder CN 客户端数据目录、WorkBuddy 凭据目录、ZCode 数据目录、mirasim 数据目录、妙手凭据目录、Trae 数据目录、MiniMax 数据目录、豆包客户端数据目录')
         + (r.scannedDirs && r.scannedDirs.length ? T('、') + r.scannedDirs.map(esc).join(T('、')) : '') + '</div>';
     }
     box.innerHTML = html;
@@ -4545,7 +4757,9 @@ async function localScan() {
       b.disabled = true;
       try {
         const d = await api('/api/local/import', { json: { candidateId: b.dataset.cid, provider: b.dataset.prov } });
-        toast((d.updated ? T('已更新：') : T('已导入：')) + (d.account.name || d.account.id));
+        toast(d.duplicate && !d.updated
+          ? T('该账号已存在，信息已是最新')
+          : (d.updated ? T('已更新：') : T('已导入：')) + (d.account.name || d.account.id));
         await loadAccounts();
         localScan();
       } catch (e) { toast(e.message, false); b.disabled = false; }
@@ -4570,10 +4784,12 @@ async function openAuth(url) {
 }
 const hasIncognito = () => Boolean(window.creditdaddy && window.creditdaddy.openAuthWindow);
 
-async function deviceLogin() {
-  const provider = $('dev-provider').value;
+async function deviceLogin(overrideOpts) {
+  const opts = overrideOpts && typeof overrideOpts === 'object' && typeof overrideOpts.provider === 'string' ? overrideOpts : null;
+  const provider = (opts && opts.provider) || $('dev-provider').value;
+  const targetAccountId = opts && opts.targetAccountId ? opts.targetAccountId : undefined;
   try {
-    const flow = await api('/api/auth/device/start', { json: { provider } });
+    const flow = await api('/api/auth/device/start', { json: targetAccountId ? { provider, targetAccountId } : { provider } });
     $('device-box').style.display = '';
     $('dev-cancel').style.display = '';
     const where = hasIncognito() ? T('已在隐私窗口打开登录页') : T('请在浏览器打开下方链接');
@@ -4581,11 +4797,20 @@ async function deviceLogin() {
     $('dev-link').href = flow.url;
     $('dev-link').textContent = flow.url;
     openAuth(flow.url);
-    pollDevice(flow.sessionId, 0, ++devGen);
+    pollDevice(flow.sessionId, 0, ++devGen, opts);
   } catch (e) { toast(T('发起授权失败：') + e.message, false); }
 }
+
+/** MiniMax 方案 A：打开弹窗的浏览器登录区，为目标账号单独绑定客户端切号凭据（钥匙 2） */
+function bindMiniMaxClientAuth(account) {
+  openAdd('minimax');
+  switchTab('device');
+  $('dev-hint').textContent = T('正在为「{name}」绑定 MiniMax 客户端专用切号凭据（独立于后台签到链，不会互踢）。请在登录窗口中使用该账号完成授权。', { name: account.name || account.uid || account.id });
+  deviceLogin({ provider: 'minimax-client', targetAccountId: account.id, targetName: account.name || account.uid || account.id });
+}
+
 let pollFails = 0;   // 连续轮询失败计数（成功清零；连续 5 次才终止登录流程）
-async function pollDevice(sessionId, n, gen) {
+async function pollDevice(sessionId, n, gen, opts) {
   if (gen !== devGen) return;
   try {
     const r = await api('/api/auth/device/poll', { json: { sessionId } });
@@ -4594,8 +4819,16 @@ async function pollDevice(sessionId, n, gen) {
     if (r.status === 'pending') {
       if (n > 450) return deviceStop(T('授权超时，请重试'));
       $('dev-status').textContent = T('等待授权中…（') + n + T('）');
-      devTimer = setTimeout(() => pollDevice(sessionId, n + 1, gen), 2000);
+      devTimer = setTimeout(() => pollDevice(sessionId, n + 1, gen, opts), 2000);
     } else if (r.status === 'ok') {
+      if (r.clientAuthBound) {
+        const label = (r.account && (r.account.name || r.account.id)) || (opts && opts.targetName) || '';
+        deviceStop(T('✓ 已为「') + label + T('」绑定客户端切号凭据，现在可以一键切换'));
+        toast(T('已为「') + label + T('」绑定客户端切号凭据，再点一次切换按钮即可切过去'));
+        await loadStatus(); await loadAccounts();
+        closeModal('m-add');
+        return;
+      }
       deviceStop(T('✓ 登录成功：') + (r.account.name || r.account.id) + (r.already ? T('（账号已存在，已更新登录凭据）') : ''));
       toast(r.already ? T('已更新「') + (r.account.name || r.account.id) + T('」的登录凭据') : T('已添加：') + (r.account.name || r.account.id));
       if (r.account.id) delete state.quotas[r.account.id];   // 旧 token 的积分查询结果（可能是失败）作废，马上重查
@@ -4617,7 +4850,7 @@ async function pollDevice(sessionId, n, gen) {
     pollFails++;
     if (pollFails >= 5) { pollFails = 0; return deviceStop(T('轮询异常：') + e.message); }
     $('dev-status').textContent = T('轮询异常，正在重试…（') + pollFails + '/5）';
-    devTimer = setTimeout(() => pollDevice(sessionId, n + 1, gen), 2000);
+    devTimer = setTimeout(() => pollDevice(sessionId, n + 1, gen, opts), 2000);
   }
 }
 function deviceStop(msg) {

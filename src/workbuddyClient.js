@@ -251,9 +251,12 @@ const toIso = (v) => {
  * 积分包汇总，归一成 { total, used, remaining, parts: [{ name, total, used, remaining, expiresAt, recurring }] }。
  * 循环额度包（体验版月度额度）取 Cycle* 字段，活动赠送包取 Capacity* 字段（同 10router usage/codebuddy-cn）。
  */
-export async function fetchWorkbuddyQuota(account, { onRefresh } = {}) {
-  const r = await withToken(account, (t) => post(account, '/v2/billing/meter/get-user-resource', t), onRefresh);
-  if (r.status === 401 || r.status === 403) throw new Error(`鉴权失败 (HTTP ${r.status})，token 可能已过期`);
+export async function fetchWorkbuddyQuota(account, { onRefresh, refresh = true } = {}) {
+  const request = (token) => post(account, '/v2/billing/meter/get-user-resource', token);
+  const r = refresh ? await withToken(account, request, onRefresh) : await request(account.token);
+  if (r.status === 401 || r.status === 403) {
+    throw Object.assign(new Error(`鉴权失败 (HTTP ${r.status})，token 可能已过期`), { authInvalid: true });
+  }
   if (r.status !== 200 || r.body?.code !== 0) throw new Error(`积分查询失败：HTTP ${r.status} ${r.body?.msg || ''}`.trim());
   const list = r.body?.data?.Response?.Data?.Accounts;
   const packs = Array.isArray(list) ? list : [];

@@ -24,6 +24,33 @@ export const V10 = Buffer.from('v10', 'ascii');
 
 // ─────────────────────────── DPAPI（Windows） ───────────────────────────
 
+/**
+ * PowerShell 可执行文件的绝对路径。
+ * 直接 spawn 裸名 'powershell.exe' 依赖调用方进程的 PATH：Electron 被非标准启动器/裁剪过
+ * PATH 的环境拉起时会 ENOENT（本机实测：从受限 PATH 的终端启动桌面壳，豆包扫描报
+ * 「spawn powershell.exe ENOENT」）。所以先扫 PATH（尊重用户自装 PowerShell 7 的覆盖），
+ * 再按 Windows 固定安装位兜底，都没有才退回裸名让错误原样抛出。
+ */
+let psExeCache = null;
+function powershellExe() {
+  if (psExeCache) return psExeCache;
+  const sys = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+  const dirs = String(process.env.Path || process.env.PATH || '').split(';').filter(Boolean);
+  const names = ['powershell.exe', 'pwsh.exe'];
+  for (const d of dirs) {
+    for (const n of names) {
+      const p = path.join(d.trim(), n);
+      try { if (fs.existsSync(p)) { psExeCache = p; return p; } } catch { /* 目录不可读，跳过 */ }
+    }
+  }
+  for (const p of [path.join(sys, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    path.join(sys, 'SysWOW64', 'WindowsPowerShell', 'v1.0', 'powershell.exe')]) {
+    try { if (fs.existsSync(p)) { psExeCache = p; return p; } } catch { /* 忽略 */ }
+  }
+  psExeCache = 'powershell.exe';
+  return psExeCache;
+}
+
 /** Windows DPAPI 解密（异步子进程，绝不 spawnSync 卡住 Electron 主进程） */
 function dpapiUnprotect(blob) {
   const tmpIn = path.join(os.tmpdir(), `cd-dpapi-${process.pid}-${crypto.randomBytes(4).toString('hex')}.in`);
@@ -42,7 +69,7 @@ function dpapiUnprotect(blob) {
     try { fs.unlinkSync(tmpOut); } catch { /* 已删 */ }
   };
   return new Promise((resolve, reject) => {
-    const child = cp.spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+    const child = cp.spawn(powershellExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
       windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
     });
     let err = '';

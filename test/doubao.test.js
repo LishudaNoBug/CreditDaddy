@@ -168,6 +168,20 @@ test('checkinDoubao：会话失效抛 auth 错误（调用方按凭据失效引�
   } finally { restore(); }
 });
 
+test('checkinDoubao：claim 返回 710010702（服务端系统错误）→ 失败并给出可执行原因', async () => {
+  // 本机 2026-11-14 实测：企业号 claim 恒吃 710010702，与 body 形状无关（六种变体同码），
+  // 面板只显示裸「系统错误（code …）」时没人知道该干嘛，故落成一句可执行文案
+  const restore = stubFetch(async (url) => (url.includes('/detail/')
+    ? mkRes(DETAIL_UNSIGNED)
+    : mkRes({ data: null, code: 710010702, msg: '系统错误', message: 'system error' })));
+  try {
+    const r = await dc.checkinDoubao({ id: 'db1', name: '豆包A', provider: 'doubao', meta: { cookieSiteSession: { cookie: 'sid=X' } } });
+    assert.equal(r.status, 'failed');
+    assert.match(r.message, /710010702/);
+    assert.match(r.message, /企业号/);
+  } finally { restore(); }
+});
+
 test('checkinDoubao：无签到任务 → no-activity（活动未开放 / 飞书企业号）', async () => {
   const restore = stubFetch(async () => mkRes({ code: 0, data: { tasks: [{ task_kind: 'chat_activity', task_status: 1 }], progress: { total_amount: 0 } } }));
   try {

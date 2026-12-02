@@ -130,6 +130,37 @@ export function traeRunning() {
   return false;
 }
 
+let clientPathCache;
+
+/** 从 Windows 卸载注册表补查自定义安装路径（如 D:\Trae CN\Trae CN.exe） */
+function queryInstalledTraePath() {
+  if (process.platform !== 'win32') return null;
+  const hives = [
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+    'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  ];
+  const found = [];
+  for (const hive of hives) {
+    try {
+      const buf = execFileSync('reg.exe', ['query', hive, '/s', '/v', 'DisplayIcon', '/f', 'Trae'],
+        { windowsHide: true, timeout: 4000, maxBuffer: 2 * 1024 * 1024 });
+      const text = decodeTasklist(buf);
+      for (const line of text.split(/\r?\n/)) {
+        const m = line.match(/DisplayIcon\s+REG_SZ\s+(.+)$/i);
+        if (!m) continue;
+        let raw = m[1].trim().replace(/,\d+$/, '').trim();
+        if (raw.startsWith('"') && raw.endsWith('"')) raw = raw.slice(1, -1);
+        const base = path.basename(raw).toLowerCase();
+        const rank = EXE_NAMES.findIndex((exe) => exe.toLowerCase() === base);
+        if (rank >= 0 && fs.existsSync(raw)) found.push({ rank, path: raw });
+      }
+    } catch { /* 下一个 hive */ }
+  }
+  found.sort((a, b) => a.rank - b.rank);
+  return found[0]?.path || null;
+}
+
 export function candidateClientPath() {
   if (process.platform !== 'win32') return null;
   const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
@@ -139,7 +170,13 @@ export function candidateClientPath() {
       if (fs.existsSync(p)) return p;
     }
   }
-  return null;
+  if (process.env.TRAE_HOME) return null;
+  if (clientPathCache !== undefined) {
+    if (clientPathCache && fs.existsSync(clientPathCache)) return clientPathCache;
+    if (clientPathCache === null) return null;
+  }
+  clientPathCache = queryInstalledTraePath();
+  return clientPathCache;
 }
 
 export function detectTrae() {
@@ -312,9 +349,10 @@ function restoreSlot(uid) {
  * Trae 在运行时会把内存里的旧登录写回文件，所以必须先退出（force 时代为退出）。
  */
 export async function switchTo(account, { force = false } = {}) {
+  const root = traeDataDir();
+  if (!root) throw new Error('未找到本机 Trae 数据目录');
   const live = readLiveAuth();
-  if (!live) throw new Error('本机 Trae 没有可读取的登录态（storage.json 缺失或解不开）');
-  const cur = live.auth.userId;
+  const cur = live?.auth?.userId || null;
   if (account.uid && cur && String(account.uid) === String(cur)) return { switched: false, alreadyActive: true };
 
   // 只认整份快照：实测「只把 token 写回 storage.json」的冷切换会让 Trae 显示未登录
@@ -344,4 +382,88 @@ export function snapshotLive() {
     const live = readLiveAuth();
     return live?.auth?.userId ? saveSlot(live.auth.userId) : 0;
   } catch { return 0; }
+}
+
+/** 本地冷登出只删除 storage.json 里的登录凭据键（保留窗口/插件/工程配置与设备指纹） */
+const CLEAR_STORAGE_KEYS = [
+  AUTH_KEY,
+  'iCubeServerData://icube.cloudide',
+  'iCubeAuthInfo://usertag',
+];
+
+/** 同步清理 webview / cookie 会话目录（已在 SLOT_ITEMS 里备份，切回旧号可完整恢复） */
+const CLEAR_SESSION_DIRS = [
+  'Network',
+  'Session Storage',
+  'Partitions/trae-webview',
+  'Partitions/icube-web-crawler-shared-session-v1.0',
+];
+
+/**
+ * 本地冷登出：先备份当前账号快照，再只清空本机登录态，不调用 Trae 客户端的
+ * 「退出登录」流程（避免客户端向服务端发 ClearRefreshToken 把旧号会话吊销）。
+ */
+export async function clearLiveAuth({ force = false } = {}) {
+  const root = traeDataDir();
+  if (!root) throw new Error('未找到本机 Trae 数据目录');
+
+  let closedClient = false;
+  if (traeRunning()) {
+    if (!force) {
+      const e = new Error('Trae 客户端正在运行，请先退出后再冷登出（或关闭并强制冷登出，完成后自动重新拉起 Trae）');
+      e.traeRunning = true;
+      throw e;
+    }
+    closedClient = terminateTrae().closed === true;
+    if (!closedClient) {
+      throw new Error('关闭运行中的 Trae 客户端超时，请先手动退出 Trae 后再试');
+    }
+  }
+
+  const live = readLiveAuth();
+  const prevUid = live?.auth?.userId ? String(live.auth.userId) : null;
+  const prevName = live?.auth?.account?.username || null;
+  if (prevUid) saveSlot(prevUid);
+
+  const storageFile = path.join(root, 'User', 'globalStorage', 'storage.json');
+  const storage = readStorageJson(root);
+  if (!storage || typeof storage !== 'object') {
+    throw new Error('本机 Trae 的 storage.json 无法读取或格式异常');
+  }
+  let removedKeys = 0;
+  for (const key of CLEAR_STORAGE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(storage, key)) {
+      delete storage[key];
+      removedKeys++;
+    }
+  }
+  const tmpFile = `${storageFile}.cd-tmp-${process.pid}-${Date.now()}`;
+  const serialized = JSON.stringify(storage, null, 4);
+  try {
+    fs.writeFileSync(tmpFile, serialized, 'utf8');
+    fs.renameSync(tmpFile, storageFile);
+  } catch (err) {
+    try { fs.rmSync(tmpFile, { force: true }); } catch {}
+    fs.writeFileSync(storageFile, serialized, 'utf8');
+  }
+
+  let removedDirs = 0;
+  for (const rel of CLEAR_SESSION_DIRS) {
+    const target = path.join(root, ...rel.split('/'));
+    if (!fs.existsSync(target)) continue;
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+      removedDirs++;
+    } catch { /* 个别文件被占用时不阻断主流程 */ }
+  }
+
+  return {
+    cleared: true,
+    hadLiveAuth: Boolean(live),
+    prevUid,
+    prevName,
+    removedKeys,
+    removedDirs,
+    closedClient,
+  };
 }

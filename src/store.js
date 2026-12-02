@@ -15,6 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { PROVIDERS, productOf } from './constants.js';
+import { refreshFpDead } from './refreshGuard.js';
 
 let migrated = false;
 
@@ -225,6 +226,7 @@ export function publicAccount(a) {
     email: a.email || null,
     expiresAt: a.expiresAt || null,
     hasRefreshToken: Boolean(a.refreshToken),
+    refreshDead: refreshFpDead(a),
     source: a.source || 'manual',
     phone: maskPhone(meta.phone),
     domain: meta.domain || null,
@@ -240,7 +242,11 @@ export function publicAccount(a) {
     qoderWebDead: String(a.provider).startsWith('qoder')
       ? (meta.qoderWebDead?.at || null)
       : null,
-    canSwitch: Boolean(meta.session?.account || meta.credentials || meta.qoderAuth || a.provider === 'catpaw' || a.provider === 'trae' || a.provider === 'loomy'),
+    // MiniMax 方案 A 双独立链：是否已绑定客户端切号专用凭据快照（钥匙 2）
+    hasClientAuth: a.provider === 'minimax'
+      ? Boolean(meta.minimaxClientAuth?.record?.accessToken && meta.minimaxClientAuth?.record?.refreshToken)
+      : undefined,
+    canSwitch: Boolean(meta.session?.account || meta.credentials || meta.qoderAuth || a.provider === 'catpaw' || a.provider === 'trae' || a.provider === 'loomy' || a.provider === 'minimax'),
     verified: a.verified ?? null,
     createdAt: a.createdAt,
     lastCheckin: a.lastCheckin,

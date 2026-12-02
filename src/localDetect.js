@@ -133,7 +133,7 @@ export async function scanLocalTokens(dirs) {
 export function putCandidate(c) {
   const now = Date.now();
   for (const [k, v] of candidates) if (v.at < now - CAND_TTL_MS) candidates.delete(k);
-  const id = crypto.createHash('sha256').update(c.token).digest('hex').slice(0, 16);
+  const id = crypto.createHash('sha256').update(c.record?.provider || '').update('\0').update(c.token).digest('hex').slice(0, 16);
   candidates.set(id, { ...c, at: now });
   return id;
 }

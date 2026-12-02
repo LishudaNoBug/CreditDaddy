@@ -111,6 +111,32 @@ export async function withMiniMaxAuth(account, fn, ctx = {}) {
  */
 export function refreshAccountToken(account, ctx = {}) {
   return withRefreshDedupe(account, async (a) => {
+    // 关键防重放：不同调用路径（面板 quota / 定时签到 / 10R 推卡 / 本地网关）各自 loadAccounts()
+    // 持有独立内存副本。若 A 刚刷完新链落盘并释放了 inFlight 锁，B 随后因旧副本 401 进来，
+    // 绝不能拿已作废的旧 refreshToken 再打一次 /oauth2/token（会触发服务端 Reuse Detection 全链吊销）。
+    // 先读盘校验：若盘上凭据已更新，直接复用新链，绝不重放旧 refreshToken。
+    if (a.id) {
+      try {
+        const { loadAccounts } = await import('./store.js');
+        const disk = (await loadAccounts()).find((it) => it.id === a.id);
+        if (disk && ((disk.token && disk.token !== a.token) || (disk.refreshToken && disk.refreshToken !== a.refreshToken))) {
+          const tokenChanged = Boolean(disk.token && disk.token !== a.token);
+          const diskExpMs = disk.expiresAt ? Date.parse(disk.expiresAt) : NaN;
+          const diskFresh = !Number.isFinite(diskExpMs) || diskExpMs > Date.now() + 30_000;
+          a.token = disk.token;
+          a.refreshToken = disk.refreshToken;
+          a.expiresAt = disk.expiresAt || null;
+          if (tokenChanged && diskFresh) {
+            ctx.log?.('检测到凭据已由其他并发请求刷新，直接复用最新凭据');
+            return {
+              token: disk.token,
+              refreshToken: disk.refreshToken,
+              expiresAt: disk.expiresAt || null,
+            };
+          }
+        }
+      } catch {}
+    }
     try {
       const { alignMiniMaxFromLocal } = await import('./minimaxLocal.js');
       alignMiniMaxFromLocal(a, ctx.log);

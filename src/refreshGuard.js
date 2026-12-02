@@ -48,7 +48,17 @@ export function __resetRefreshGuardForTests() {
 export function withRefreshDedupe(account, refreshFn, ctx = {}) {
   const key = keyOf(account);
   const inflight = inFlight.get(key);
-  if (inflight) return inflight;
+  if (inflight) {
+    // 搭车成功时同步回写后来者手里的内存副本，防止调用方继续复用该对象时仍拿着旧 token/refreshToken
+    return inflight.then((creds) => {
+      if (creds && typeof creds === 'object' && account && typeof account === 'object') {
+        if (creds.token) account.token = creds.token;
+        if (creds.refreshToken) account.refreshToken = creds.refreshToken;
+        if (creds.expiresAt) account.expiresAt = creds.expiresAt;
+      }
+      return creds;
+    });
+  }
 
   const p = (async () => {
     if (refreshFpDead(account)) {
