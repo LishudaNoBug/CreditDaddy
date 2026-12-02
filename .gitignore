@@ -1,17 +1,55 @@
+# Dependencies
 node_modules/
-*.log
-.DS_Store
-.v2c/
-.zcodeignore
-fnos-packaging/*.fpk
-fnos-packaging/.tmp-*/
-desktop/node_modules/
+
+# Build, packaging & release artifacts
+/build.json
 desktop/dist/
 desktop/server/
 desktop/server.bak-*/
-.claude/worktrees/
-.claude/worktree*
-/build.json
-release-files/
+desktop/build-log.txt
+fnos-packaging/*.fpk
+fnos-packaging/.tmp-*/
 fnos-packaging/app/server/
+release-files/
+release-files-mac/
+fpk-assets/
+*.tgz
+coverage/
+
+# Secrets, env & local credential databases
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.vscdb
+*.vscdb-wal
+*.vscdb-shm
+
+# Logs
+*.log
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local agent / probe / tool artifacts
+.claude/worktree*
+.v2c/
+.zcodeignore
 .tmp-ca-probe/
